@@ -80,8 +80,18 @@
                     <canvas id="chart-penjualan" height="220"></canvas>
                 </div>
                 <div class="bg-white rounded-lg shadow-sm p-5">
-                    <h3 class="text-sm font-semibold text-gray-700 mb-3">Tren Barang Masuk — Nilai Pembelian ({{ $days }} Hari Terakhir)</h3>
+                    <h3 class="text-sm font-semibold text-gray-700 mb-3">Tren Barang Masuk — Nilai Pembelian Neto ({{ $days }} Hari Terakhir)</h3>
                     <canvas id="chart-barang-masuk" height="220"></canvas>
+                    @if ($returSupplier['count'] > 0 || $returSupplier['replaced'] > 0)
+                        <p class="mt-3 text-xs text-gray-500">
+                            Neto: sudah dikurangi retur ke supplier Rp {{ number_format($returSupplier['returned'], 0, ',', '.') }}
+                            ({{ $returSupplier['count'] }} retur)
+                            @if ($returSupplier['replaced'] > 0)
+                                dan ditambah barang pengganti yang diterima Rp {{ number_format($returSupplier['replaced'], 0, ',', '.') }}
+                            @endif
+                            pada periode ini. Barang pengganti bukan pembelian baru; ia hanya mengimbangi retur.
+                        </p>
+                    @endif
                 </div>
             </div>
 

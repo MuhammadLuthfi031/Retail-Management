@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Gudang\CategoryController;
 use App\Http\Controllers\Gudang\ProductController;
 use App\Http\Controllers\Gudang\PurchaseReceiptController;
+use App\Http\Controllers\Gudang\ReturPenggantiController;
 use App\Http\Controllers\Gudang\ReturSupplierController;
 use App\Http\Controllers\Gudang\StockController;
 use App\Http\Controllers\Kasir\PosController;
@@ -83,6 +84,11 @@ Route::middleware(['auth', 'no-cache'])->group(function () {
             // Retur ke supplier dari modal di halaman detail PO (Gudang + Admin; stok langsung berkurang).
             Route::get('/{pembelian}/retur', [ReturSupplierController::class, 'form'])->name('retur.form');
             Route::post('/{pembelian}/retur', [ReturSupplierController::class, 'store'])->name('retur.store');
+
+            // Konfirmasi penerimaan barang PENGGANTI atas retur (Tahap 2b): halaman penuh, bukan modal,
+            // karena wajib unggah foto bukti. Admin menandai 'barang pengganti'; Gudang mengonfirmasi.
+            Route::get('/{pembelian}/retur/{purchaseReturn}/pengganti', [ReturPenggantiController::class, 'form'])->name('retur.pengganti.form');
+            Route::post('/{pembelian}/retur/{purchaseReturn}/pengganti', [ReturPenggantiController::class, 'store'])->name('retur.pengganti.store');
         });
     });
 

@@ -50,6 +50,7 @@ class PurchaseOrderController extends Controller
             'suppliers' => $suppliers,
             'products' => $products,
             'canReturn' => app(PurchaseReturnService::class)->canReturn($pembelian),
+            'replacementProgress' => app(PurchaseReturnService::class)->replacementProgress($pembelian->purchaseReturns),
         ]);
     }
 

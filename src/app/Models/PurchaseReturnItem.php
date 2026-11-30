@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\PurchaseReturnReceiptItem;
 use Illuminate\Database\Eloquent\Model;
 
 class PurchaseReturnItem extends Model
@@ -40,5 +41,10 @@ class PurchaseReturnItem extends Model
     public function product()
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function receiptItems()
+    {
+        return $this->hasMany(PurchaseReturnReceiptItem::class);
     }
 }

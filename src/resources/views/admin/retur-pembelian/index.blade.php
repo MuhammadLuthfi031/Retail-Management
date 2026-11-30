@@ -66,7 +66,11 @@
                                 <td class="px-4 py-3 text-center text-gray-500">{{ $r->items_count }}</td>
                                 <td class="px-4 py-3 text-right font-medium text-gray-900 whitespace-nowrap">Rp {{ number_format($r->total_value, 0, ',', '.') }}</td>
                                 <td class="px-4 py-3">
-                                    <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium {{ $statusBadge[$r->status][1] }}">{{ $statusBadge[$r->status][0] }}@if ($r->settlement_type) &middot; {{ $settlementLabel[$r->settlement_type] }}@endif</span>
+                                    @if ($r->isAwaitingReplacement())
+                                        <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-100 text-sky-700">Menunggu pengganti</span>
+                                    @else
+                                        <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium {{ $statusBadge[$r->status][1] }}">{{ $statusBadge[$r->status][0] }}@if ($r->settlement_type) &middot; {{ $settlementLabel[$r->settlement_type] }}@endif</span>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3 text-right">
                                     <a href="{{ route('admin.retur-pembelian.show', $r) }}" class="text-indigo-600 hover:text-indigo-900 font-medium">Detail</a>

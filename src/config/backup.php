@@ -92,6 +92,8 @@ return [
         'sales_return_items' => ['label' => 'Item Retur Penjualan', 'columns' => null],
         'purchase_returns' => ['label' => 'Retur Pembelian', 'columns' => null],
         'purchase_return_items' => ['label' => 'Item Retur Pembelian', 'columns' => null],
+        'purchase_return_receipts' => ['label' => 'Penerimaan Pengganti', 'columns' => null],
+        'purchase_return_receipt_items' => ['label' => 'Item Penerimaan Pengganti', 'columns' => null],
     ],
 
 ];

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\PurchaseReturnReceipt;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 
@@ -26,11 +27,16 @@ class PurchaseReturn extends Model
         'settlement_note',
         'settled_by',
         'settled_at',
+        'replacement_marked_by',
+        'replacement_marked_at',
     ];
 
     protected function casts(): array
     {
-        return ['settled_at' => 'datetime'];
+        return [
+            'settled_at' => 'datetime',
+            'replacement_marked_at' => 'datetime',
+        ];
     }
 
     public function purchaseOrder()
@@ -51,6 +57,24 @@ class PurchaseReturn extends Model
     public function items()
     {
         return $this->hasMany(PurchaseReturnItem::class);
+    }
+
+    /** Admin yang memutuskan retur ini diselesaikan dengan barang pengganti (Tahap 2b). */
+    public function replacementMarkedBy()
+    {
+        return $this->belongsTo(User::class, 'replacement_marked_by');
+    }
+
+    /** Konfirmasi penerimaan barang pengganti oleh Gudang (bisa bertahap). */
+    public function receipts()
+    {
+        return $this->hasMany(PurchaseReturnReceipt::class);
+    }
+
+    /** Admin sudah memilih 'barang pengganti' dan retur belum tuntas (menunggu barang dari supplier). */
+    public function isAwaitingReplacement(): bool
+    {
+        return $this->status === 'pending' && $this->settlement_type === 'replacement';
     }
 
     /** Nomor berurutan per hari (RTP-YYYYMMDD-0001). WAJIB dipanggil dari dalam DB::transaction(). */

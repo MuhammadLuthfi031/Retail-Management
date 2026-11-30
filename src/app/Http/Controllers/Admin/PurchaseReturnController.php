@@ -63,21 +63,49 @@ class PurchaseReturnController extends Controller
 
     public function show(PurchaseReturn $purchaseReturn): View
     {
-        $purchaseReturn->load(['items', 'purchaseOrder.supplier', 'user:id,name', 'settledBy:id,name']);
+        $purchaseReturn->load([
+            'items', 'purchaseOrder.supplier', 'user:id,name', 'settledBy:id,name', 'replacementMarkedBy:id,name',
+            'receipts' => fn ($q) => $q->orderBy('id'),
+            'receipts.user:id,name',
+            'receipts.items.returnItem:id,product_name',
+        ]);
 
-        return view('admin.retur-pembelian.show', ['return' => $purchaseReturn]);
+        // Kemajuan pengganti per item (hanya bila retur ini memilih 'barang pengganti').
+        $replacementStates = $purchaseReturn->settlement_type === PurchaseReturnService::REPLACEMENT
+            ? $this->service->replacementStates($purchaseReturn)
+            : null;
+
+        return view('admin.retur-pembelian.show', [
+            'return' => $purchaseReturn,
+            'replacementStates' => $replacementStates,
+            'canReceiveReplacement' => $purchaseReturn->isAwaitingReplacement()
+                && (bool) $replacementStates?->contains(fn ($s) => $s['remaining_base_milli'] > 0),
+        ]);
     }
 
     public function settle(Request $request, PurchaseReturn $purchaseReturn): RedirectResponse
     {
         $validated = $request->validate([
-            'settlement_type' => ['required', Rule::in(PurchaseReturnService::SETTLEMENT_TYPES)],
+            'settlement_type' => ['required', Rule::in([...PurchaseReturnService::SETTLEMENT_TYPES, PurchaseReturnService::REPLACEMENT])],
             'settlement_note' => ['nullable', 'string', 'max:255'],
         ], [
             'settlement_type.required' => 'Pilih jenis penyelesaian.',
             'settlement_type.in' => 'Jenis penyelesaian tidak valid.',
             'settlement_note.max' => 'Catatan maksimal 255 karakter.',
         ]);
+
+        // 'Barang pengganti' TIDAK menuntaskan retur: hanya menandai menunggu barang dari supplier.
+        // Retur baru selesai otomatis saat Gudang mengonfirmasi semua pengganti (ReturPenggantiController).
+        if ($validated['settlement_type'] === PurchaseReturnService::REPLACEMENT) {
+            $return = $this->service->markReplacement(
+                $purchaseReturn,
+                $validated['settlement_note'] ?? null,
+                (int) auth()->id(),
+            );
+
+            return redirect()->route('admin.retur-pembelian.show', $return)
+                ->with('success', "Retur {$return->return_number} ditandai menunggu barang pengganti. Gudang kini bisa mengonfirmasi penerimaannya (dengan foto bukti).");
+        }
 
         $return = $this->service->settle(
             $purchaseReturn,

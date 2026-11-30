@@ -56,6 +56,7 @@ class PurchaseReceiptController extends Controller
             'po' => $pembelian,
             'canReceive' => $canReceive,
             'canReturn' => app(PurchaseReturnService::class)->canReturn($pembelian),
+            'replacementProgress' => app(PurchaseReturnService::class)->replacementProgress($pembelian->purchaseReturns),
         ]);
     }
 

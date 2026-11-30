@@ -23,10 +23,19 @@ abstract class TestCase extends BaseTestCase
         $config = $app['config'];
         $koneksi = (string) $config->get('database.default');
 
-        self::pastikanDatabaseUji(
-            (string) $config->get("database.connections.{$koneksi}.driver"),
-            (string) $config->get("database.connections.{$koneksi}.database"),
-        );
+        try {
+            self::pastikanDatabaseUji(
+                (string) $config->get("database.connections.{$koneksi}.driver"),
+                (string) $config->get("database.connections.{$koneksi}.database"),
+            );
+        } catch (RuntimeException $e) {
+            // Berhenti SEKALI di awal dengan satu pesan jelas. Bila hanya melempar exception,
+            // setiap test (700+) gagal dengan pesan yang sama dan run berlangsung berjam-jam
+            // sebelum penyebabnya terbaca. Tidak ada yang tersentuh: ini terjadi sebelum
+            // RefreshDatabase menyentuh database mana pun.
+            fwrite(STDERR, PHP_EOL.PHP_EOL.'  '.$e->getMessage().PHP_EOL.PHP_EOL);
+            exit(1);
+        }
 
         return $app;
     }
@@ -49,9 +58,9 @@ abstract class TestCase extends BaseTestCase
 
         throw new RuntimeException(
             "TEST DIHENTIKAN: akan berjalan di database \"{$database}\" (driver {$driver}) yang bukan "
-            .'database uji — test ini MENGHAPUS seluruh isinya. Jalankan lewat: '
-            .'`docker compose exec app composer test` (SQLite :memory:), atau arahkan ke database '
-            .'yang namanya mengandung "test", mis. DB_DATABASE=toko_test.'
+            .'database uji — test ini MENGHAPUS seluruh isinya. Jangan jalankan `php artisan test` '
+            .'langsung di Docker; pakai: `docker compose exec app composer test` (SQLite :memory:), '
+            .'atau arahkan ke database yang namanya mengandung "test", mis. DB_DATABASE=toko_test.'
         );
     }
 

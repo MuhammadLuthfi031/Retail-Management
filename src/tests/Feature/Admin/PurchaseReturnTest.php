@@ -882,7 +882,9 @@ class PurchaseReturnTest extends TestCase
 
         $this->actingAs($this->admin)->put($url, [])
             ->assertSessionHasErrors(['settlement_type' => 'Pilih jenis penyelesaian.']);
-        $this->actingAs($this->admin)->put($url, ['settlement_type' => 'replacement'])   // baru tersedia di Tahap 2b
+        // 'replacement' KINI sah (Tahap 2b: menandai menunggu barang pengganti, tidak menuntaskan
+        // retur) dan diuji di PurchaseReturnReplacementHttpTest. Yang tetap tidak sah:
+        $this->actingAs($this->admin)->put($url, ['settlement_type' => 'REPLACEMENT'])   // huruf besar bukan nilai enum
             ->assertSessionHasErrors(['settlement_type' => 'Jenis penyelesaian tidak valid.']);
         $this->actingAs($this->admin)->put($url, ['settlement_type' => 'bebas'])
             ->assertSessionHasErrors(['settlement_type' => 'Jenis penyelesaian tidak valid.']);

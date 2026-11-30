@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\PurchaseOrderItem;
 use App\Models\Transaction;
 use App\Models\TransactionDetail;
+use App\Services\PurchaseReturnReport;
 use App\Services\SalesReturnReport;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -39,6 +40,7 @@ class DashboardController extends Controller
             'kpi' => $this->kpiHariIni(),
             'grafikPenjualan' => $this->grafikPenjualan($from, $to),
             'grafikBarangMasuk' => $this->grafikBarangMasuk($from, $to),
+            'returSupplier' => PurchaseReturnReport::summary($from, $to),
             'produkTerlaris' => $this->produkTerlaris($from, $to),
             'riwayatTerbaru' => $this->riwayatTerbaru(),
             'stokMenipis' => $this->stokMenipis(),
@@ -100,6 +102,8 @@ class DashboardController extends Controller
      * baru ditambahkan (melonjak palsu, bukan cerminan aktivitas pembelian
      * yang sesungguhnya). Query ke PurchaseOrderItem langsung menghindari
      * ambiguitas itu sama sekali.
+     *
+     * Hasilnya NETO terhadap retur ke supplier — lihat PurchaseReturnReport.
      */
     private function grafikBarangMasuk(Carbon $from, Carbon $to): array
     {
@@ -111,7 +115,10 @@ class DashboardController extends Controller
             ->groupBy('tanggal')
             ->get();
 
-        return $this->buildDailySeries($rows, $from, $to);
+        // NETO per hari (QA-026): penerimaan PO dikurangi retur ke supplier (tanggal retur) dan ditambah
+        // barang pengganti yang diterima (tanggal penerimaan). Pengganti BUKAN barang masuk baru: ia hanya
+        // mengimbangi retur, jadi tidak pernah dijumlahkan ke bruto. Bisa negatif — sengaja tidak dipotong ke 0.
+        return $this->buildDailySeries($rows, $from, $to, PurchaseReturnReport::netDeductionPerDate($from, $to));
     }
 
     /** Isi tanggal yang kosong dengan 0, supaya grafik tidak bolong/miring. $subtract (opsional) dikurangkan per tanggal. */
