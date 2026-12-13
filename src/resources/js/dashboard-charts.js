@@ -7,47 +7,29 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!dataEl) return; // bukan halaman dashboard, tidak perlu lanjut
 
     const data = JSON.parse(dataEl.textContent);
-    const currencyTick = (value) => 'Rp ' + new Intl.NumberFormat('id-ID').format(value);
+    const rupiah = (value) => 'Rp ' + new Intl.NumberFormat('id-ID').format(value);
 
     const penjualanCanvas = document.getElementById('chart-penjualan');
     if (penjualanCanvas) {
+        // Grafik batang penjualan BERSIH per hari. Warna = primary-600 (biru, sama dengan menu Laporan).
+        // Nilai bisa negatif (hari dengan retur lebih besar dari penjualan); sengaja tidak dipotong ke 0.
         new Chart(penjualanCanvas, {
-            type: 'line',
+            type: 'bar',
             data: {
                 labels: data.penjualan.labels,
                 datasets: [{
-                    label: 'Omzet',
+                    label: 'Penjualan bersih',
                     data: data.penjualan.values,
-                    borderColor: '#4f46e5',
-                    backgroundColor: 'rgba(79, 70, 229, 0.08)',
-                    tension: 0.3,
-                    fill: true,
-                    pointRadius: 2,
-                }],
-            },
-            options: {
-                plugins: { legend: { display: false } },
-                scales: { y: { ticks: { callback: currencyTick }, beginAtZero: true } },
-            },
-        });
-    }
-
-    const barangMasukCanvas = document.getElementById('chart-barang-masuk');
-    if (barangMasukCanvas) {
-        new Chart(barangMasukCanvas, {
-            type: 'bar',
-            data: {
-                labels: data.barangMasuk.labels,
-                datasets: [{
-                    label: 'Nilai Barang Masuk',
-                    data: data.barangMasuk.values,
-                    backgroundColor: '#f59e0b',
+                    backgroundColor: '#2563eb',
                     borderRadius: 4,
                 }],
             },
             options: {
-                plugins: { legend: { display: false } },
-                scales: { y: { ticks: { callback: currencyTick }, beginAtZero: true } },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: (ctx) => rupiah(ctx.parsed.y) } },
+                },
+                scales: { y: { ticks: { callback: rupiah }, beginAtZero: true } },
             },
         });
     }

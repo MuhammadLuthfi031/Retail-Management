@@ -110,6 +110,38 @@ class Product extends Model
         return $query->whereColumn('stock', '<=', 'min_stock');
     }
 
+    /**
+     * Tiga status stok yang saling lepas (laporan Stok): habis | hampir habis | aman.
+     * scopeLowStock() sengaja TIDAK diubah: ia menggabungkan habis + hampir habis dan masih
+     * dipakai Dashboard, POS, dan Gudang.
+     */
+    public function scopeHabis(Builder $query): Builder
+    {
+        return $query->where('stock', '<=', 0);
+    }
+
+    public function scopeHampirHabis(Builder $query): Builder
+    {
+        return $query->where('stock', '>', 0)->whereColumn('stock', '<=', 'min_stock');
+    }
+
+    public function scopeAman(Builder $query): Builder
+    {
+        return $query->where('stock', '>', 0)->whereColumn('stock', '>', 'min_stock');
+    }
+
+    /** @return 'habis'|'hampir'|'aman' */
+    public function stockStatus(): string
+    {
+        $stock = (float) $this->stock;
+
+        if ($stock <= 0) {
+            return 'habis';
+        }
+
+        return $stock <= (float) $this->min_stock ? 'hampir' : 'aman';
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true);

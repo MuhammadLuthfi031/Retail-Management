@@ -6,7 +6,7 @@
 </head>
 <body>
     <div class="header">
-        <h1>Laporan Laba/Rugi</h1>
+        <h1>Laporan Untung</h1>
         <div class="meta">
             Periode: {{ $from->format('d/m/Y') }} — {{ $to->format('d/m/Y') }}
             &middot; Dicetak: {{ now()->format('d/m/Y H:i') }}
@@ -40,29 +40,30 @@
         </tr>
         <tr>
             <td style="width: 33%;">
-                <span class="label">Total HPP</span>
+                <span class="label">Modal barang terjual</span>
                 <span class="value">Rp {{ number_format($totalHpp, 0, ',', '.') }}</span>
             </td>
             <td style="width: 33%;">
-                <span class="label">Laba Kotor</span>
+                <span class="label">Untung kotor</span>
                 <span class="value {{ $totalLaba >= 0 ? 'positive' : 'negative' }}">Rp {{ number_format($totalLaba, 0, ',', '.') }}</span>
             </td>
             <td style="width: 34%;">
-                <span class="label">Margin</span>
+                <span class="label">Persen untung</span>
                 <span class="value">{{ $margin }}%</span>
             </td>
         </tr>
     </table>
+    <p style="font-size: 9px; margin: 4px 0 10px;"><strong>Ini bukan untung bersih.</strong> Belum dikurangi sewa, listrik, gaji, dan biaya lain.</p>
 
     <table class="data">
         <thead>
             <tr>
                 <th>Produk</th>
                 <th class="right">Qty Terjual*</th>
-                <th class="right">Omzet</th>
-                <th class="right">HPP</th>
-                <th class="right">Laba</th>
-                <th class="right">Margin</th>
+                <th class="right">Penjualan</th>
+                <th class="right">Modal</th>
+                <th class="right">Untung</th>
+                <th class="right">Persen untung</th>
             </tr>
         </thead>
         <tbody>

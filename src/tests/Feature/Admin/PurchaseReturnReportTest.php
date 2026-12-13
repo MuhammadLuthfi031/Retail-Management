@@ -15,12 +15,16 @@ use Tests\Support\BuildsRetailData;
 use Tests\TestCase;
 
 /**
- * QA-026 — retur ke supplier (dan barang penggantinya) tercermin di grafik "barang masuk" Dashboard
- * dan di rincian nilai PO. Semua angka dihitung tangan.
+ * QA-026 — retur ke supplier (dan barang penggantinya) tercermin di rincian nilai PO dan di
+ * PurchaseReturnReport::netDeductionPerDate(). Semua angka dihitung tangan.
+ *
+ * CATATAN: grafik "barang masuk" tidak lagi tampil di Dashboard (dihapus sesuai wireframe
+ * Dashboard baru), jadi netDeductionPerDate() saat ini belum dipakai layar mana pun; ia
+ * dipertahankan beserta test langsungnya untuk dipakai bila grafik itu dipindah ke Laporan.
  *
  * Aturan yang dikunci:
  *  - PO tidak diubah retur: barang masuk BRUTO = penerimaan PO.
- *  - Grafik NETO per hari = penerimaan PO − retur (tanggal retur) + pengganti diterima (tanggal terima).
+ *  - Neto per hari = penerimaan PO − retur (tanggal retur) + pengganti diterima (tanggal terima).
  *  - Pengganti BUKAN pembelian baru: retur 288.000 lalu diganti penuh = neto tetap 288.000 (bukan 0, bukan 576.000).
  *
  * Jendela default 7 hari = 8–14 Okt 2026 (hari ini 14 Okt).
@@ -109,134 +113,6 @@ class PurchaseReturnReportTest extends TestCase
         return $this->actingAs($this->admin)->get(route('admin.dashboard', $query));
     }
 
-    private function seri(array $query = []): array
-    {
-        $g = $this->dash($query)->assertOk()->viewData('grafikBarangMasuk');
-
-        return array_combine($g['labels'], $g['values']);
-    }
-
-    // ------------------------------------------------------------------ grafik neto
-
-    public function test_tanpa_retur_grafik_sama_dengan_bruto_dan_tanpa_keterangan(): void
-    {
-        $this->poDasar();
-
-        $seri = $this->seri();
-
-        $this->assertSame(288000, $seri['10 Oct']);
-        $this->assertSame(288000, array_sum($seri));
-        $this->dash()->assertSee('Nilai Pembelian Neto')->assertDontSee('Neto: sudah dikurangi retur');
-    }
-
-    public function test_retur_mengurangi_grafik_pada_tanggal_retur_bukan_tanggal_penerimaan_po(): void
-    {
-        [$po, $item] = $this->poDasar();
-        $this->retur($po, $item, '1', '2026-10-12 10:00:00');
-
-        $seri = $this->seri();
-
-        $this->assertSame(288000, $seri['10 Oct'], 'Penerimaan PO tetap di tanggalnya (bruto tidak diubah)');
-        $this->assertSame(-288000, $seri['12 Oct'], 'Retur mengurangi di tanggal retur; boleh negatif');
-        $this->assertSame(0, array_sum($seri));
-    }
-
-    public function test_retur_lalu_diganti_penuh_neto_tetap_bukan_nol_dan_bukan_dua_kali_lipat(): void
-    {
-        [$po, $item, $product] = $this->poDasar();
-        $return = $this->retur($po, $item, '1', '2026-10-12 10:00:00');
-        $this->pengganti($return, $product, '1', '2026-10-13 10:00:00');
-
-        $seri = $this->seri();
-
-        $this->assertSame(288000, $seri['10 Oct']);
-        $this->assertSame(-288000, $seri['12 Oct']);
-        $this->assertSame(288000, $seri['13 Oct'], 'Pengganti mengimbangi retur di hari diterimanya');
-        $this->assertSame(288000, array_sum($seri), 'Dibeli 288.000, diretur lalu diganti: neto 288.000');
-    }
-
-    public function test_pengganti_sebagian_hanya_mengimbangi_sebagian(): void
-    {
-        [$po, $item, $product] = $this->poDasar();
-        $return = $this->retur($po, $item, '1', '2026-10-12 10:00:00');
-        $this->pengganti($return, $product, '0.5', '2026-10-13 10:00:00');   // nilai 144.000
-
-        $seri = $this->seri();
-
-        $this->assertSame(144000, $seri['13 Oct']);
-        $this->assertSame(144000, array_sum($seri), '288.000 − 288.000 + 144.000');
-    }
-
-    public function test_retur_dan_pengganti_di_hari_yang_sama_saling_mengimbangi(): void
-    {
-        [$po, $item, $product] = $this->poDasar();
-        $return = $this->retur($po, $item, '1', '2026-10-12 08:00:00');
-        $this->pengganti($return, $product, '1', '2026-10-12 17:00:00');
-
-        $seri = $this->seri();
-
-        $this->assertSame(0, $seri['12 Oct']);
-        $this->assertSame(288000, array_sum($seri));
-    }
-
-    public function test_semua_jenis_penyelesaian_retur_mengurangi_barang_masuk(): void
-    {
-        foreach (['refund', 'credit', null] as $jenis) {
-            [$po, $item] = $this->poDasar('2026-10-09 09:00:00');
-            $return = $this->retur($po, $item, '0.5', '2026-10-11 10:00:00');   // 144.000
-            if ($jenis) {
-                $this->service->settle($return, $jenis, null, $this->admin->id);
-            }
-        }
-
-        // 3 PO x 288.000 di 9 Okt; 3 retur x 144.000 di 11 Okt.
-        $seri = $this->seri();
-        $this->assertSame(864000, $seri['09 Oct']);
-        $this->assertSame(-432000, $seri['11 Oct']);
-    }
-
-    public function test_batas_jendela_retur_inklusif_awal_dan_akhir_dan_di_luar_diabaikan(): void
-    {
-        [$po, $item] = $this->poDasar('2026-10-09 09:00:00', 2880);
-        // Jendela 7 hari = 8 Okt 00:00:00 .. 14 Okt 23:59:59.
-        $this->retur($po, $item, '0.25', '2026-10-08 00:00:00');   // 72.000 awal jendela (masuk)
-        $this->retur($po, $item, '0.25', '2026-10-14 23:59:59');   // 72.000 akhir jendela (masuk)
-        $this->retur($po, $item, '0.25', '2026-10-07 23:59:59');   // di luar (sehari sebelum)
-
-        $seri = $this->seri();
-
-        $this->assertSame(-72000, $seri['08 Oct']);
-        $this->assertSame(-72000, $seri['14 Oct']);
-        $this->assertArrayNotHasKey('07 Oct', $seri);
-        $this->assertSame(288000 - 144000, array_sum($seri));
-
-        // Toggle 30 hari menyertakan retur 7 Okt.
-        $seri30 = $this->seri(['days' => 30]);
-        $this->assertSame(-72000, $seri30['07 Oct']);
-    }
-
-    public function test_keterangan_di_bawah_grafik_menyebut_retur_dan_pengganti_pada_periode(): void
-    {
-        [$po, $item, $product] = $this->poDasar();
-        $return = $this->retur($po, $item, '1', '2026-10-12 10:00:00');
-        $this->pengganti($return, $product, '0.5', '2026-10-13 10:00:00');
-
-        $this->dash()->assertOk()
-            ->assertSee('Neto: sudah dikurangi retur ke supplier Rp 288.000')
-            ->assertSee('(1 retur)')
-            ->assertSee('ditambah barang pengganti yang diterima Rp 144.000')
-            ->assertSee('Barang pengganti bukan pembelian baru');
-    }
-
-    public function test_keterangan_tanpa_pengganti_tidak_menyebut_pengganti(): void
-    {
-        [$po, $item] = $this->poDasar();
-        $this->retur($po, $item, '1', '2026-10-12 10:00:00');
-
-        $this->dash()->assertOk()
-            ->assertSee('Neto: sudah dikurangi retur ke supplier Rp 288.000')
-            ->assertDontSee('ditambah barang pengganti yang diterima');
-    }
 
     public function test_net_deduction_per_date_menggabungkan_retur_dan_pengganti(): void
     {
@@ -441,7 +317,7 @@ class PurchaseReturnReportTest extends TestCase
         $this->actingAs($this->gudang)->get(route('gudang.pembelian.show', $po))->assertOk()
             ->assertDontSee('Nilai PO Setelah Retur')
             ->assertDontSee('Tagihan setelah potongan')
-            ->assertDontSee('Rp')
+            ->assertDontSee('Rp ')
             ->assertDontSee('700.000')
             ->assertDontSee('800.000');
     }

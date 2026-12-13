@@ -67,7 +67,7 @@
         <tbody>
             @forelse ($produk as $p)
                 <tr>
-                    <td>{{ $p->name }}{{ $p->isLowStock() ? ' (menipis)' : '' }}</td>
+                    <td>{{ $p->name }}{{ ['habis' => ' (habis)', 'hampir' => ' (hampir habis)', 'aman' => ''][$p->stockStatus()] }}</td>
                     <td>{{ $p->category->name }}</td>
                     <td class="center">{{ $p->formatStock((float) $p->stock) }}</td>
                     <td class="right">Rp {{ number_format($p->average_cost, 0, ',', '.') }}</td>

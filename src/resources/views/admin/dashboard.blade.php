@@ -5,167 +5,118 @@
         </h2>
     </x-slot>
 
+    @php
+        $rp = fn ($n) => 'Rp '.number_format($n, 0, ',', '.');
+        $backup = $perhatian['backup'];
+        $badgeBackup = [
+            'berhasil' => 'bg-emerald-100 text-emerald-800',
+            'lama' => 'bg-yellow-100 text-yellow-800',
+            'gagal' => 'bg-red-100 text-red-800',
+            'belum' => 'bg-red-100 text-red-800',
+        ][$backup['status']];
+        $tautan = 'text-sm text-primary-700 underline whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded';
+    @endphp
+
     <div class="py-8">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
+        <div class="max-w-6xl mx-auto sm:px-6 lg:px-8 space-y-4">
             <x-alert />
             <x-backup-alert />
 
-            <!-- ================= KPI HARI INI ================= -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div class="bg-white rounded-lg shadow-sm p-5">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                            <x-icon name="cart" class="w-5 h-5" />
-                        </div>
-                        <div>
-                            <div class="text-xs text-gray-400">Omzet Hari Ini</div>
-                            <div class="text-xl font-semibold text-gray-900">Rp {{ number_format($kpi['omzet'], 0, ',', '.') }}</div>
-                            @if ($kpi['retur'] > 0)
-                                <div class="text-[11px] text-red-600 mt-0.5">sudah dikurangi retur Rp {{ number_format($kpi['retur'], 0, ',', '.') }}</div>
-                            @endif
-                        </div>
-                    </div>
+            <!-- Tiga angka HARI INI -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="bg-white p-5 rounded-lg shadow-sm">
+                    <div class="text-sm text-gray-600">Penjualan hari ini</div>
+                    <div class="text-3xl font-bold text-gray-900 mt-1">{{ $rp($kpi['omzet']) }}</div>
+                    <div class="text-sm text-gray-600 mt-1">sudah dikurangi retur</div>
                 </div>
 
-                <div class="bg-white rounded-lg shadow-sm p-5">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                            <x-icon name="archive" class="w-5 h-5" />
-                        </div>
-                        <div>
-                            <div class="text-xs text-gray-400">Transaksi Hari Ini</div>
-                            <div class="text-xl font-semibold text-gray-900">{{ number_format($kpi['jumlah_transaksi']) }}</div>
-                        </div>
-                    </div>
+                <div class="bg-white p-5 rounded-lg shadow-sm">
+                    <div class="text-sm text-gray-600">Untung kotor hari ini</div>
+                    <div @class([
+                        'text-3xl font-bold mt-1',
+                        'text-emerald-700' => $kpi['untung_kotor'] >= 0,
+                        'text-red-600' => $kpi['untung_kotor'] < 0,
+                    ])>{{ $rp($kpi['untung_kotor']) }}</div>
+                    <div class="text-sm text-gray-600 mt-1">belum dikurangi biaya operasional</div>
                 </div>
 
-                <div class="bg-white rounded-lg shadow-sm p-5">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-                            <x-icon name="chart" class="w-5 h-5" />
-                        </div>
-                        <div>
-                            <div class="text-xs text-gray-400">Rata-rata / Transaksi</div>
-                            <div class="text-xl font-semibold text-gray-900">Rp {{ number_format($kpi['rata_rata'], 0, ',', '.') }}</div>
-                        </div>
-                    </div>
-                </div>
-
-                <a href="#stok-menipis" class="bg-white rounded-lg shadow-sm p-5 hover:shadow-md transition block">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
-                            <x-icon name="cube" class="w-5 h-5" />
-                        </div>
-                        <div>
-                            <div class="text-xs text-gray-400">Produk Stok Menipis</div>
-                            <div class="text-xl font-semibold text-gray-900">{{ number_format($kpi['stok_menipis_count']) }}</div>
-                        </div>
-                    </div>
-                </a>
-            </div>
-
-            <!-- ================= TOGGLE PERIODE ================= -->
-            <div class="flex items-center justify-between">
-                <p class="text-xs text-gray-400">Grafik &amp; produk terlaris di bawah mengikuti rentang waktu ini. KPI di atas &amp; riwayat transaksi selalu "hari ini" / "terbaru".</p>
-                <div class="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm">
-                    <a href="?days=7" @class(['px-3 py-1.5', 'bg-indigo-600 text-white' => $days === 7, 'bg-white text-gray-600 hover:bg-gray-50' => $days !== 7])>7 Hari</a>
-                    <a href="?days=30" @class(['px-3 py-1.5 border-l border-gray-200', 'bg-indigo-600 text-white' => $days === 30, 'bg-white text-gray-600 hover:bg-gray-50' => $days !== 30])>30 Hari</a>
+                <div class="bg-white p-5 rounded-lg shadow-sm">
+                    <div class="text-sm text-gray-600">Transaksi hari ini</div>
+                    <div class="text-3xl font-bold text-gray-900 mt-1">{{ number_format($kpi['jumlah_transaksi'], 0, ',', '.') }}</div>
+                    <a href="{{ route('kasir.riwayat') }}" class="inline-block mt-1 {{ $tautan }}">Lihat daftar &rsaquo;</a>
                 </div>
             </div>
 
-            <!-- ================= GRAFIK ================= -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div class="bg-white rounded-lg shadow-sm p-5">
-                    <h3 class="text-sm font-semibold text-gray-700 mb-3">Tren Penjualan ({{ $days }} Hari Terakhir)</h3>
-                    <canvas id="chart-penjualan" height="220"></canvas>
-                </div>
-                <div class="bg-white rounded-lg shadow-sm p-5">
-                    <h3 class="text-sm font-semibold text-gray-700 mb-3">Tren Barang Masuk — Nilai Pembelian Neto ({{ $days }} Hari Terakhir)</h3>
-                    <canvas id="chart-barang-masuk" height="220"></canvas>
-                    @if ($returSupplier['count'] > 0 || $returSupplier['replaced'] > 0)
-                        <p class="mt-3 text-xs text-gray-500">
-                            Neto: sudah dikurangi retur ke supplier Rp {{ number_format($returSupplier['returned'], 0, ',', '.') }}
-                            ({{ $returSupplier['count'] }} retur)
-                            @if ($returSupplier['replaced'] > 0)
-                                dan ditambah barang pengganti yang diterima Rp {{ number_format($returSupplier['replaced'], 0, ',', '.') }}
+            <!-- Perlu perhatian -->
+            <div class="bg-white p-5 rounded-lg shadow-sm">
+                <h3 class="font-semibold text-gray-900 mb-1">Perlu perhatian</h3>
+                <ul class="divide-y divide-gray-100 text-sm">
+                    <li class="flex items-center justify-between gap-3 py-3">
+                        <span class="text-gray-800">Retur ke supplier menunggu keputusan</span>
+                        <span class="flex items-center gap-4">
+                            <strong @class(['text-red-700' => $perhatian['retur_supplier'] > 0, 'text-gray-600' => $perhatian['retur_supplier'] === 0])>{{ number_format($perhatian['retur_supplier'], 0, ',', '.') }}</strong>
+                            <a href="{{ route('admin.retur-pembelian.index') }}" class="{{ $tautan }}">Buka &rsaquo;</a>
+                        </span>
+                    </li>
+                    <li class="flex items-center justify-between gap-3 py-3">
+                        <span class="text-gray-800">Produk habis, perlu dibeli</span>
+                        <span class="flex items-center gap-4">
+                            <strong @class(['text-red-700' => $perhatian['produk_habis'] > 0, 'text-gray-600' => $perhatian['produk_habis'] === 0])>{{ number_format($perhatian['produk_habis'], 0, ',', '.') }}</strong>
+                            <a href="{{ route('admin.laporan.stok', ['status' => 'habis']) }}" class="{{ $tautan }}">Lihat &rsaquo;</a>
+                        </span>
+                    </li>
+                    <li class="flex items-center justify-between gap-3 py-3">
+                        <span class="text-gray-800">
+                            Backup terakhir:
+                            @if ($backup['waktu'])
+                                {{ $backup['waktu']->copy()->locale('id')->translatedFormat('j M Y, H:i') }}
+                            @else
+                                belum ada
                             @endif
-                            pada periode ini. Barang pengganti bukan pembelian baru; ia hanya mengimbangi retur.
-                        </p>
+                        </span>
+                        <span class="flex items-center gap-4">
+                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold {{ $badgeBackup }}">{{ $backup['label'] }}</span>
+                            <a href="{{ route('admin.backup.index') }}" class="{{ $tautan }}">Atur &rsaquo;</a>
+                        </span>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+                <!-- Grafik batang: penjualan bersih 7 hari terakhir -->
+                <div class="lg:col-span-3 bg-white p-5 rounded-lg shadow-sm">
+                    <h3 class="font-semibold text-gray-900">Penjualan 7 hari terakhir <span class="text-xs font-normal text-gray-600">(bersih, setelah retur)</span></h3>
+                    <div class="mt-3">
+                        <canvas id="chart-penjualan" height="220" role="img" aria-label="Grafik batang penjualan bersih per hari selama 7 hari terakhir"></canvas>
+                    </div>
+                </div>
+
+                <!-- 5 terlaris hari ini -->
+                <div class="lg:col-span-2 bg-white p-5 rounded-lg shadow-sm">
+                    <h3 class="font-semibold text-gray-900">5 terlaris hari ini <span class="text-xs font-normal text-gray-600">(menurut nilai penjualan)</span></h3>
+                    @if ($produkTerlaris->isEmpty())
+                        <p class="text-sm text-gray-600 py-6">Belum ada penjualan hari ini.</p>
+                    @else
+                        <ol class="mt-2 divide-y divide-gray-100 text-sm">
+                            @foreach ($produkTerlaris as $row)
+                                <li class="flex items-center justify-between gap-3 py-2.5">
+                                    <span class="text-gray-900">{{ $row->product_name }}</span>
+                                    <span class="font-semibold text-gray-800 whitespace-nowrap">{{ rtrim(rtrim(number_format($row->total_qty, 3, ',', '.'), '0'), ',') }}{{ $row->unit !== '' ? ' '.$row->unit : '' }}</span>
+                                </li>
+                            @endforeach
+                        </ol>
                     @endif
                 </div>
             </div>
 
-            <!-- ================= PRODUK TERLARIS & RIWAYAT ================= -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div class="bg-white rounded-lg shadow-sm overflow-hidden">
-                    <div class="px-5 py-3 border-b border-gray-100">
-                        <h3 class="text-sm font-semibold text-gray-700">Produk Terlaris ({{ $days }} Hari Terakhir)</h3>
-                    </div>
-                    <div class="divide-y divide-gray-100">
-                        @forelse ($produkTerlaris as $i => $p)
-                            <div class="px-5 py-3 flex items-center justify-between text-sm">
-                                <div class="flex items-center gap-3 min-w-0">
-                                    <span class="text-xs text-gray-300 font-mono w-4 shrink-0">{{ $i + 1 }}</span>
-                                    <span class="text-gray-800 truncate">{{ $p->product_name }}</span>
-                                </div>
-                                <span class="text-gray-900 font-medium whitespace-nowrap">Rp {{ number_format($p->total_omzet, 0, ',', '.') }}</span>
-                            </div>
-                        @empty
-                            <div class="px-5 py-8 text-center text-gray-400 text-sm">Belum ada penjualan di periode ini.</div>
-                        @endforelse
-                    </div>
-                </div>
-
-                <div class="bg-white rounded-lg shadow-sm overflow-hidden">
-                    <div class="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
-                        <h3 class="text-sm font-semibold text-gray-700">Riwayat Transaksi Terbaru</h3>
-                        <a href="{{ route('kasir.riwayat') }}" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium">Lihat semua</a>
-                    </div>
-                    <div class="divide-y divide-gray-100">
-                        @forelse ($riwayatTerbaru as $trx)
-                            <div class="px-5 py-3 flex items-center justify-between text-sm">
-                                <div class="min-w-0">
-                                    <div class="text-gray-800 font-medium">{{ $trx->invoice_number }}</div>
-                                    <div class="text-xs text-gray-400">{{ $trx->user->name ?? '-' }} &middot; {{ $trx->created_at->format('d M H:i') }}</div>
-                                </div>
-                                <span class="text-gray-900 font-medium whitespace-nowrap">Rp {{ number_format($trx->grand_total, 0, ',', '.') }}</span>
-                            </div>
-                        @empty
-                            <div class="px-5 py-8 text-center text-gray-400 text-sm">Belum ada transaksi.</div>
-                        @endforelse
-                    </div>
-                </div>
-            </div>
-
-            <!-- ================= STOK MENIPIS ================= -->
-            <div id="stok-menipis" class="bg-white rounded-lg shadow-sm overflow-hidden scroll-mt-6">
-                <div class="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
-                    <h3 class="text-sm font-semibold text-gray-700">Produk Stok Menipis</h3>
-                    <a href="{{ route('kasir.produk', ['low_stock' => 1]) }}" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium">Lihat semua</a>
-                </div>
-                <div class="divide-y divide-gray-100">
-                    @forelse ($stokMenipis as $product)
-                        <div class="px-5 py-3 flex items-center justify-between text-sm">
-                            <span class="text-gray-800">{{ $product->name }}</span>
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">
-                                {{ $product->formatStock((float) $product->stock) }}
-                            </span>
-                        </div>
-                    @empty
-                        <div class="px-5 py-8 text-center text-gray-400 text-sm">Tidak ada produk dengan stok menipis. 🎉</div>
-                    @endforelse
-                    @if ($kpi['stok_menipis_count'] > $stokMenipis->count())
-                        <div class="px-5 py-2 text-center text-xs text-gray-400">
-                            +{{ $kpi['stok_menipis_count'] - $stokMenipis->count() }} produk lainnya, lihat semua untuk daftar lengkap.
-                        </div>
-                    @endif
-                </div>
-            </div>
+            <p class="text-xs text-gray-600">
+                Dashboard menampilkan hari ini dan hal yang perlu tindakan. Periode lain dan rincian ada di
+                <a href="{{ route('admin.laporan.ringkasan') }}" class="text-primary-700 underline">Laporan</a>.
+            </p>
         </div>
     </div>
 
     <script type="application/json" id="dashboard-chart-data">{!! json_encode([
         'penjualan' => $grafikPenjualan,
-        'barangMasuk' => $grafikBarangMasuk,
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
 </x-app-layout>

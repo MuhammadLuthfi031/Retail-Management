@@ -9,6 +9,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseOrderPayment;
 use App\Models\Supplier;
+use App\Services\PurchaseReturnReport;
 use App\Services\PurchaseReturnService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,7 @@ class PurchaseOrderController extends Controller
             'products' => $products,
             'canReturn' => app(PurchaseReturnService::class)->canReturn($pembelian),
             'replacementProgress' => app(PurchaseReturnService::class)->replacementProgress($pembelian->purchaseReturns),
+            'valueSummary' => PurchaseReturnReport::forPurchaseOrder($pembelian),
         ]);
     }
 

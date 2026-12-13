@@ -118,6 +118,11 @@ class SalesReturnReportTest extends TestCase
         return $this->actingAs($this->admin)->get(route('admin.laporan.laba-rugi', $query));
     }
 
+    private function ringkasan(array $query = [])
+    {
+        return $this->actingAs($this->admin)->get(route('admin.laporan.ringkasan', $query));
+    }
+
     private function stok(array $query = [])
     {
         return $this->actingAs($this->admin)->get(route('admin.laporan.stok', $query));
@@ -273,7 +278,7 @@ class SalesReturnReportTest extends TestCase
             ->assertViewHas('total_omzet', 0);
     }
 
-    public function test_halaman_penjualan_menampilkan_kartu_retur_dan_omzet_bersih(): void
+    public function test_halaman_penjualan_menampilkan_penjualan_bersih_dengan_rumusnya(): void
     {
         [$trx, $d] = $this->sale(10, 5000);
         $this->retur($trx, $d, 2);
@@ -281,14 +286,13 @@ class SalesReturnReportTest extends TestCase
         $res = $this->penjualan()->assertOk();
         $html = $res->getContent();
 
-        $this->assertSame('Rp 50.000', $this->nilaiKartu($html, 'Penjualan Kotor'));
-        $this->assertSame('− Rp 10.000', $this->nilaiKartu($html, 'Retur Pelanggan'));
-        $this->assertSame('Rp 40.000', $this->nilaiKartu($html, 'Total Omzet (Bersih)'));
-        $this->assertSame('1', $this->nilaiKartu($html, 'Jumlah Transaksi'));
-        $this->assertSame('Rp 50.000', $this->nilaiKartu($html, 'Rata-rata / Transaksi'));   // kotor / 1
+        // Desain ulang Fase 2a: satu angka utama (bersih) + rumus, bukan 5 kartu sejajar.
+        $this->assertSame('Rp 40.000', $this->nilaiKartu($html, 'Penjualan bersih'));
+        $this->assertSame('Rp 50.000', $this->nilaiKartu($html, 'Rata-rata per transaksi'));   // kotor / 1
+        $this->assertMatchesRegularExpression('/Rp 50\.000\s*&minus;\s*retur Rp 10\.000\s*\(1 retur\)/', $html);
 
-        $res->assertSee('1 retur')
-            ->assertSee('>lihat</a>', false)   // tautan di kartu (URL-nya sendiri juga ada di sidebar, jadi tidak cukup)
+        $res->assertSee('dari 1 transaksi, sebelum retur')
+            ->assertSee('>Lihat retur</a>', false)   // tautan di kartu (URL-nya sendiri juga ada di sidebar, jadi tidak cukup)
             ->assertSee('tanggal retur');
     }
 
@@ -296,11 +300,29 @@ class SalesReturnReportTest extends TestCase
     {
         $this->sale(10, 5000);
 
-        $this->penjualan()->assertOk()
-            ->assertSee('Retur Pelanggan')->assertSee('0 retur')
-            ->assertDontSee('− Rp')
-            // Catatan: URL daftar retur juga ada di menu sidebar, jadi yang dicek adalah tautan "lihat" milik kartu.
-            ->assertDontSee('>lihat</a>', false);
+        $res = $this->penjualan()->assertOk();
+
+        $this->assertMatchesRegularExpression('/Rp 50\.000\s*&minus;\s*retur Rp 0\s*\(0 retur\)/', $res->getContent());
+        $res->assertDontSee('− Rp')
+            // Catatan: URL daftar retur juga ada di menu sidebar, jadi yang dicek adalah tautan "Lihat retur" milik kartu.
+            ->assertDontSee('>Lihat retur</a>', false);
+    }
+
+    public function test_baris_transaksi_menandai_retur_sebagian_dan_retur_penuh(): void
+    {
+        [$sebagian, $d1] = $this->sale(10, 5000);
+        $this->retur($sebagian, $d1, 2);
+        [$penuh, $d2] = $this->sale(3, 5000);
+        $this->retur($penuh, $d2, 3);
+        $this->sale(1, 5000);   // tanpa retur: tidak boleh diberi tanda
+
+        $res = $this->penjualan()->assertOk();
+        $html = $res->getContent();
+
+        // Tiap tanda muncul 2x: tabel desktop + kartu mobile.
+        $this->assertSame(2, substr_count($html, 'Diretur sebagian'));
+        $this->assertSame(2, substr_count($html, 'Diretur penuh'));
+        $res->assertSee('nilai asli sebelum retur');
     }
 
     public function test_pdf_penjualan_memuat_angka_bersih_yang_sama_dengan_layar(): void
@@ -495,7 +517,6 @@ class SalesReturnReportTest extends TestCase
         $this->penjualan()->assertOk()->assertViewHas('jumlah_retur', 1)->assertViewHas('total_retur', 10000);
         $this->labaRugi()->assertOk()->assertViewHas('jumlahRetur', 1);
         $this->dashboard()->assertOk();
-        $this->assertSame(1, $this->dashboard()->viewData('kpi')['jumlah_retur']);
     }
 
     public function test_catatan_data_lama_tidak_muncul_bila_semua_biaya_tercatat(): void
@@ -537,22 +558,24 @@ class SalesReturnReportTest extends TestCase
         $res = $this->labaRugi()->assertOk();
         $html = $res->getContent();
 
-        $this->assertSame('Rp 50.000', $this->nilaiKartu($html, 'Penjualan Kotor'));
-        $this->assertSame('− Rp 10.000', $this->nilaiKartu($html, 'Retur Pelanggan'));
-        $this->assertSame('Rp 40.000', $this->nilaiKartu($html, 'Penjualan Bersih'));
-        $this->assertSame('Rp 24.000', $this->nilaiKartu($html, 'Total HPP'));
-        $this->assertSame('Rp 16.000', $this->nilaiKartu($html, 'Laba Kotor'));
+        // Desain ulang Fase 2b: ringkasan dibaca sebagai rumus Penjualan − Modal barang terjual = Untung kotor.
+        $this->assertMatchesRegularExpression('/Penjualan<\/div>\s*<div class="text-2xl md:text-3xl[^>]*>Rp 40\.000</', $html);
+        $this->assertMatchesRegularExpression('/Rp 50\.000\s*&minus;\s*retur Rp 10\.000\s*\(1 retur\)/', $html);
+        $this->assertSame('Rp 24.000', $this->nilaiKartu($html, 'Modal barang terjual'));
+        $this->assertSame('Rp 16.000', $this->nilaiKartu($html, 'Untung kotor'));
+        $this->assertSame('40%', $this->nilaiKartu($html, 'Persen untung'));
 
-        $res->assertSee('layak jual')->assertSee('(Rp 6.000)', false)->assertSee('kerugian di laba');
+        $res->assertSee('layak jual')->assertSee('(Rp 6.000)', false)->assertSee('kerugian di untung');
     }
 
     public function test_halaman_laba_rugi_tanpa_retur_tidak_menampilkan_catatan_retur(): void
     {
         $this->sale(10, 5000, 3000);
 
-        $this->labaRugi()->assertOk()
-            ->assertSee('Retur Pelanggan')
-            ->assertDontSee('kerugian di laba');
+        $res = $this->labaRugi()->assertOk();
+
+        $this->assertMatchesRegularExpression('/Rp 50\.000\s*&minus;\s*retur Rp 0\s*\(0 retur\)/', $res->getContent());
+        $res->assertDontSee('kerugian di untung')->assertDontSee('layak jual');
     }
 
     public function test_pdf_laba_rugi_memuat_angka_bersih_yang_sama_dengan_layar(): void
@@ -567,9 +590,30 @@ class SalesReturnReportTest extends TestCase
         $this->assertSame('Rp 50.000', $this->nilaiKartu($html, 'Penjualan Kotor'));
         $this->assertSame('- Rp 10.000', $this->nilaiKartu($html, 'Retur (1)'));
         $this->assertSame('Rp 40.000', $this->nilaiKartu($html, 'Penjualan Bersih'));
-        $this->assertSame('Rp 24.000', $this->nilaiKartu($html, 'Total HPP'));
-        $this->assertSame('Rp 16.000', $this->nilaiKartu($html, 'Laba Kotor'));
-        $this->assertSame('40%', $this->nilaiKartu($html, 'Margin'));
+        $this->assertSame('Rp 24.000', $this->nilaiKartu($html, 'Modal barang terjual'));
+        $this->assertSame('Rp 16.000', $this->nilaiKartu($html, 'Untung kotor'));
+        $this->assertSame('40%', $this->nilaiKartu($html, 'Persen untung'));
+    }
+
+    public function test_tab_bernama_untung_dan_peringatan_bukan_untung_bersih_tampil(): void
+    {
+        $this->sale(10, 5000, 3000);
+
+        $res = $this->labaRugi()->assertOk();
+
+        $this->assertMatchesRegularExpression('/>\s*Untung\s*<\/a>/', $res->getContent());
+        $res->assertDontSee('Laba/Rugi')
+            ->assertSee('Ini bukan untung bersih')
+            ->assertSee('Cara membaca angka ini');
+    }
+
+    public function test_kolom_terjual_menampilkan_satuan_dasar_produk(): void
+    {
+        [$trx] = $this->sale(10, 5000, 3000);
+        $unit = $trx->details->first()->product->baseUnit->unit_name;
+
+        $this->assertNotSame('', $unit);
+        $this->assertStringContainsString('10 '.$unit, strip_tags($this->labaRugi()->assertOk()->getContent()));
     }
 
     // ============================================================ LAPORAN STOK
@@ -621,10 +665,40 @@ class SalesReturnReportTest extends TestCase
         [$trx, $d] = $this->sale(10, 5000);
         $this->retur($trx, $d, 2);
 
-        $this->stok()->assertOk()->assertSee('bersih, setelah retur');
+        // Fase 3: kartu terlaris pindah dari tab Stok ke tab Ringkasan; PDF Stok tetap memuatnya.
+        $this->ringkasan()->assertOk()->assertSee('bersih, setelah retur');
+        $this->stok()->assertOk()->assertDontSee('Produk terlaris');
         $data = $this->stok()->original->getData();
         $html = view('admin.laporan.pdf.stok', $data + ['produk' => collect(), 'dibatasi' => false])->render();
         $this->assertStringContainsString('bersih setelah retur', $html);
+    }
+
+    public function test_ringkasan_menampilkan_angka_bersih_yang_sama_dengan_tab_rincian(): void
+    {
+        [$trx, $d] = $this->sale(10, 5000, 3000);
+        $this->retur($trx, $d, 2);
+
+        $res = $this->ringkasan()->assertOk();
+        $html = $res->getContent();
+
+        // Sama persis dengan tab Penjualan (40.000) dan tab Untung (16.000) pada data yang sama.
+        $this->assertMatchesRegularExpression('/Penjualan<\/div>\s*<div class="text-3xl[^>]*>Rp 40\.000</', $html);
+        $this->assertMatchesRegularExpression('/Rp 50\.000\s*&minus;\s*retur Rp 10\.000\s*\(1 retur\)/', $html);
+        $this->assertMatchesRegularExpression('/Untung kotor<\/div>\s*<div [^>]*>Rp 16\.000</', $html);
+        $this->assertMatchesRegularExpression('/Transaksi<\/div>\s*<div [^>]*>1</', $html);
+        $this->assertSame(40000, $this->penjualan()->viewData('total_omzet'));
+        $this->assertSame(16000, $this->labaRugi()->viewData('totalLaba'));
+    }
+
+    public function test_ringkasan_terlaris_bersih_dengan_satuan_dasar(): void
+    {
+        [$trx, $d] = $this->sale(10, 5000, 3000);
+        $this->retur($trx, $d, 2);
+        $unit = $trx->details->first()->product->baseUnit->unit_name;
+
+        $html = strip_tags($this->ringkasan()->assertOk()->getContent());
+
+        $this->assertStringContainsString('8 '.$unit, preg_replace('/\s+/', ' ', $html));   // 10 terjual - 2 retur
     }
 
     // ============================================== dua produk berbeda, nama sama
@@ -687,12 +761,11 @@ class SalesReturnReportTest extends TestCase
 
         $kpi = $this->dashboard()->assertOk()->viewData('kpi');
 
-        $this->assertSame(70000, $kpi['omzet_kotor']);
-        $this->assertSame(15000, $kpi['retur']);
-        $this->assertSame(2, $kpi['jumlah_retur']);
-        $this->assertSame(55000, $kpi['omzet']);
+        $this->assertSame(55000, $kpi['omzet']);   // 70.000 penjualan hari ini - 15.000 retur hari ini
         $this->assertSame(2, $kpi['jumlah_transaksi']);
-        $this->assertSame(35000, $kpi['rata_rata']);   // 70.000 / 2 (kotor)
+        // Untung kotor = 55.000 - modal bersih. Modal = (10+4) x 3.000 = 42.000, dikurangi modal barang retur layak
+        // jual hari ini (2 + 1) x 3.000 = 9.000 -> 33.000. Retur kemarin tidak ikut. Dihitung tangan.
+        $this->assertSame(22000, $kpi['untung_kotor']);
     }
 
     public function test_kpi_batas_hari_retur_tengah_malam(): void
@@ -704,8 +777,9 @@ class SalesReturnReportTest extends TestCase
 
         $kpi = $this->dashboard()->assertOk()->viewData('kpi');
 
-        $this->assertSame(2000, $kpi['retur']);
-        $this->assertSame(2, $kpi['jumlah_retur']);
+        // Tidak ada penjualan hari ini, hanya 2 retur (hari ini awal + akhir) = -2.000. Kemarin tidak ikut.
+        // Sengaja TIDAK dipotong ke 0: angka jujur.
+        $this->assertSame(-2000, $kpi['omzet']);
     }
 
     public function test_kpi_tanpa_retur_omzet_sama_dengan_kotor(): void
@@ -714,18 +788,16 @@ class SalesReturnReportTest extends TestCase
 
         $kpi = $this->dashboard()->assertOk()->viewData('kpi');
         $this->assertSame(50000, $kpi['omzet']);
-        $this->assertSame(0, $kpi['retur']);
-        $this->assertSame(0, $kpi['jumlah_retur']);
+        $this->assertSame(20000, $kpi['untung_kotor']);   // 50.000 - 10 x 3.000
     }
 
-    public function test_kartu_omzet_dashboard_menampilkan_info_retur_hanya_bila_ada(): void
+    public function test_kartu_penjualan_dashboard_menampilkan_angka_bersih_dan_keterangannya(): void
     {
         [$trx, $d] = $this->sale(10, 5000);
-        $this->dashboard()->assertOk()->assertDontSee('sudah dikurangi retur');
-
         $this->retur($trx, $d, 2);
-        $this->dashboard()->assertOk()->assertSee('sudah dikurangi retur Rp 10.000')
-            ->assertSeeInOrder(['Omzet Hari Ini', 'Rp 40.000', 'sudah dikurangi retur Rp 10.000']);
+
+        $this->dashboard()->assertOk()
+            ->assertSeeInOrder(['Penjualan hari ini', 'Rp 40.000', 'sudah dikurangi retur']);
     }
 
     public function test_grafik_penjualan_neto_per_hari_dan_boleh_negatif(): void

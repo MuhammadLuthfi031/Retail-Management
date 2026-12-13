@@ -106,7 +106,7 @@
                 <x-icon name="users" />
                 Users
             </a>
-            <a href="{{ route('admin.laporan.penjualan') }}"
+            <a href="{{ route('admin.laporan.ringkasan') }}"
                class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition {{ $navLink('admin.laporan', '', '')['classes'] }}">
                 <x-icon name="chart" />
                 Laporan

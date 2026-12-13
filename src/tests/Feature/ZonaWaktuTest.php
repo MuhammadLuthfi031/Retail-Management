@@ -152,7 +152,7 @@ class ZonaWaktuTest extends TestCase
         $kpi = $this->actingAs(User::factory()->admin()->create())->get(route('admin.dashboard'))->assertOk()->viewData('kpi');
 
         $this->assertSame(3, $kpi['jumlah_transaksi']);
-        $this->assertSame(14000, $kpi['omzet_kotor']);
+        $this->assertSame(14000, $kpi['omzet']);
     }
 
     public function test_hari_dashboard_baru_terbit_tengah_malam_wib_bukan_pukul_0700(): void

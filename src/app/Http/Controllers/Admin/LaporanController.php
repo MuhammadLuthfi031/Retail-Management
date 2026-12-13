@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Transaction;
 use App\Models\TransactionDetail;
 use App\Models\User;
+use App\Services\GrossProfitReport;
 use App\Services\SalesReturnReport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -29,12 +31,53 @@ class LaporanController extends Controller
 {
     private const MAX_PDF_ROWS = 500;
 
+    // === RINGKASAN ===
+
+    /**
+     * Halaman pertama menu Laporan: satu angka per pertanyaan pemilik toko (berapa penjualan,
+     * berapa untung, berapa transaksi, apa yang laris, apa yang perlu dibeli). Rincian ada di
+     * tab masing-masing. Semua angka memakai sumber yang SAMA dengan tab rincian, jadi tidak
+     * mungkin berbeda dengan halaman yang ditautkan.
+     */
+    public function ringkasan(Request $request): View
+    {
+        // Default "Bulan ini", sama dengan filter bersama. Disamakan di request supaya semua
+        // sumber data di bawah memakai rentang yang persis sama.
+        if (! $request->filled('from') && ! $request->filled('to')) {
+            $request->merge(['from' => now()->startOfMonth()->toDateString(), 'to' => now()->toDateString()]);
+        }
+
+        $jual = $this->penjualanData($request);
+        unset($jual['query']);
+        $untung = $this->labaRugiData($request);
+        ['lowStockProducts' => $lowStockProducts, 'ringkasanStatus' => $ringkasanStatus] = $this->stokStatus();
+
+        // Qty terlaris selalu dalam satuan dasar; tampilkan nama satuannya (1 query untuk semua baris).
+        $terlaris = $this->terlaris($jual['from'], $jual['to'])->take(5)->values();
+        $satuan = ProductUnit::whereIn('product_id', $terlaris->pluck('product_id'))
+            ->where('is_base_unit', true)->pluck('unit_name', 'product_id');
+        $terlaris->each(fn ($row) => $row->unit = $satuan[$row->product_id] ?? '');
+
+        return view('admin.laporan.ringkasan', [
+            'from' => $jual['from'],
+            'to' => $jual['to'],
+            'jual' => $jual,
+            'untung' => $untung,
+            'terlaris' => $terlaris,
+            'lowStockProducts' => $lowStockProducts,
+            'ringkasanStatus' => $ringkasanStatus,
+        ]);
+    }
+
     // === PENJUALAN ===
 
     public function penjualan(Request $request): View
     {
         $data = $this->penjualanData($request);
-        $data['transaksi'] = $data['query']->orderByDesc('created_at')->paginate(20)->withQueryString();
+        // `details` + total qty teretur dibutuhkan Transaction::returnState() (penanda "Diretur sebagian/penuh").
+        $data['transaksi'] = $data['query']
+            ->with(['details' => fn ($q) => $q->withSum('returnItems', 'quantity')])
+            ->orderByDesc('created_at')->paginate(20)->withQueryString();
         $data['kasirList'] = User::whereIn('role', ['admin', 'kasir'])->orderBy('name')->get();
         unset($data['query']);
 
@@ -130,22 +173,15 @@ class LaporanController extends Controller
             ->where('transactions.status', 'completed')
             ->whereBetween('transactions.created_at', [$from, $to]);
 
-        $summary = $baseJoin()->selectRaw(
-            'COALESCE(SUM(transaction_details.subtotal), 0) as total_omzet,
-             COALESCE(SUM(COALESCE(transaction_details.unit_cost, products.average_cost) * transaction_details.quantity * transaction_details.unit_conversion), 0) as total_hpp'
-        )->first();
-
-        $retur = SalesReturnReport::summary($from, $to);
-
-        $penjualanKotor = (int) $summary->total_omzet;
-        $totalRetur = $retur['total'];
-        // HPP bersih: HPP penjualan dikurangi biaya barang retur yang LAYAK JUAL (kembali ke stok).
-        // Barang retur rusak tidak mengurangi HPP -> kerugiannya tampil di laba.
-        $totalOmzet = $penjualanKotor - $totalRetur;
-        $totalHpp = (int) round($summary->total_hpp - $retur['hpp']);
-        $hppRetur = (int) round($retur['hpp']);
-        $totalLaba = $totalOmzet - $totalHpp;
-        $margin = $totalOmzet > 0 ? round($totalLaba / $totalOmzet * 100, 1) : 0.0;
+        // Rumus ringkasan Untung ada di satu tempat (GrossProfitReport), dipakai juga Dashboard.
+        $ringkas = GrossProfitReport::summary($from, $to);
+        $penjualanKotor = $ringkas['penjualan_kotor'];
+        $totalRetur = $ringkas['retur'];
+        $totalOmzet = $ringkas['penjualan_bersih'];
+        $totalHpp = $ringkas['modal'];
+        $hppRetur = $ringkas['modal_retur'];
+        $totalLaba = $ringkas['untung'];
+        $margin = $ringkas['persen_untung'];
 
         $returPerProduk = SalesReturnReport::perProduct($from, $to);
 
@@ -179,16 +215,22 @@ class LaporanController extends Controller
             ->take(self::MAX_PDF_ROWS)
             ->values();
 
+        // Qty di atas selalu dalam satuan dasar; tampilkan nama satuannya di kolom "Terjual"
+        // (1 query untuk semua baris, bukan 1 per produk).
+        $satuan = ProductUnit::whereIn('product_id', $perProduk->pluck('product_id'))
+            ->where('is_base_unit', true)->pluck('unit_name', 'product_id');
+        $perProduk->each(fn ($row) => $row->unit = $satuan[$row->product_id] ?? '');
+
         // Ada baris transaksi lama (sebelum kolom unit_cost ada) yang cost
         // basis-nya dipakaikan average_cost SAAT INI sebagai perkiraan —
         // tampilkan catatan ini di UI supaya tidak disalahartikan sbg data
         // pasti akurat 100%.
-        $adaDataLegacy = $baseJoin()->whereNull('transaction_details.unit_cost')->exists() || $retur['legacy'];
+        $adaDataLegacy = $ringkas['legacy'];
 
         return compact(
             'from', 'to', 'penjualanKotor', 'totalRetur', 'hppRetur', 'totalOmzet', 'totalHpp', 'totalLaba',
             'margin', 'perProduk', 'adaDataLegacy'
-        ) + ['jumlahRetur' => $retur['count']];
+        ) + ['jumlahRetur' => $ringkas['jumlah_retur']];
     }
 
     /** Satu baris laporan per-produk dalam angka BERSIH (penjualan dikurangi retur). */
@@ -234,9 +276,19 @@ class LaporanController extends Controller
 
     private function stokData(Request $request): array
     {
+        $status = $request->input('status');
+
         $filtered = Product::with(['category', 'units'])
             ->when($request->filled('category_id'), fn ($q) => $q->where('category_id', $request->category_id))
             ->when($request->boolean('low_stock'), fn ($q) => $q->lowStock())
+            // Filter status (Habis / Hampir habis / Aman); nilai di luar daftar diabaikan. Hanya produk aktif.
+            ->when(in_array($status, ['habis', 'hampir', 'aman'], true), fn ($q) => match ($status) {
+                'habis' => $q->active()->habis(),
+                'hampir' => $q->active()->hampirHabis(),
+                'aman' => $q->active()->aman(),
+            })
+            // Yang perlu dibeli tampil paling atas: habis, lalu hampir habis, lalu aman.
+            ->orderByRaw('CASE WHEN stock <= 0 THEN 0 WHEN stock <= min_stock THEN 1 ELSE 2 END')
             ->orderBy('name');
 
         // Skala toko single-branch: jumlah SKU realistis untuk di-load penuh
@@ -245,6 +297,32 @@ class LaporanController extends Controller
         $semuaSesuaiFilter = (clone $filtered)->get();
         $totalNilaiInventori = (int) $semuaSesuaiFilter->sum(fn ($p) => $p->stock * $p->average_cost);
 
+        ['lowStockProducts' => $lowStockProducts, 'ringkasanStatus' => $ringkasanStatus] = $this->stokStatus();
+
+        [$from, $to] = $this->resolveDateRange($request, now()->subDays(30)->startOfDay(), now()->endOfDay());
+
+        $terlaris = $this->terlaris($from, $to);
+
+        return [
+            'produkQuery' => $filtered,
+            'jumlahProdukSesuaiFilter' => $semuaSesuaiFilter->count(),
+            'totalNilaiInventori' => $totalNilaiInventori,
+            'lowStockProducts' => $lowStockProducts,
+            'ringkasanStatus' => $ringkasanStatus,
+            'terlaris' => $terlaris,
+            'from' => $from,
+            'to' => $to,
+            'filterCategoryName' => $request->filled('category_id') ? Category::find($request->category_id)?->name : null,
+        ];
+    }
+
+    /**
+     * Status stok semua produk AKTIF, lintas kategori (dipakai tab Stok dan tab Ringkasan).
+     *
+     * @return array{lowStockProducts: \Illuminate\Support\Collection, ringkasanStatus: array{habis: int, hampir: int, aman: int, total: int}}
+     */
+    private function stokStatus(): array
+    {
         // with('units'): formatStock() di view "Stok Menipis" butuh ini —
         // sama persis polanya dengan DashboardController::stokMenipis() yang
         // baru kelewat kemarin. Query "produk stok menipis" ad-hoc semacam
@@ -253,8 +331,27 @@ class LaporanController extends Controller
         // pemakaian lowStock() lain di seluruh controller yang bolong serupa.
         $lowStockProducts = Product::with('units')->active()->lowStock()->orderBy('name')->get();
 
-        [$from, $to] = $this->resolveDateRange($request, now()->subDays(30)->startOfDay(), now()->endOfDay());
+        // Ringkasan status (semua produk aktif, lintas kategori seperti lowStockProducts).
+        // habis = stok <= 0; hampir habis = sisanya yang <= batas minimum; aman = di atas batas minimum.
+        $jumlahHabis = $lowStockProducts->filter(fn ($p) => $p->stockStatus() === 'habis')->count();
+        $jumlahAktif = Product::active()->count();
+        $ringkasanStatus = [
+            'habis' => $jumlahHabis,
+            'hampir' => $lowStockProducts->count() - $jumlahHabis,
+            'aman' => $jumlahAktif - $lowStockProducts->count(),
+            'total' => $jumlahAktif,
+        ];
 
+        return compact('lowStockProducts', 'ringkasanStatus');
+    }
+
+    /**
+     * Produk terlaris BERSIH (setelah retur) pada rentang tertentu, maksimal 10 teratas.
+     *
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    private function terlaris(Carbon $from, Carbon $to): \Illuminate\Support\Collection
+    {
         // Qty & omzet BERSIH: dikurangi retur pelanggan (apa pun kondisinya, barang itu tidak jadi terjual).
         // Dikelompokkan sebelum dipotong 10 teratas, karena retur bisa mengubah peringkat.
         $returPerProduk = SalesReturnReport::perProduct($from, $to);
@@ -286,16 +383,7 @@ class LaporanController extends Controller
             ->take(10)
             ->values();
 
-        return [
-            'produkQuery' => $filtered,
-            'jumlahProdukSesuaiFilter' => $semuaSesuaiFilter->count(),
-            'totalNilaiInventori' => $totalNilaiInventori,
-            'lowStockProducts' => $lowStockProducts,
-            'terlaris' => $terlaris,
-            'from' => $from,
-            'to' => $to,
-            'filterCategoryName' => $request->filled('category_id') ? Category::find($request->category_id)?->name : null,
-        ];
+        return $terlaris;
     }
 
     // === Helper ===

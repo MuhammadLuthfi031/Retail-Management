@@ -11,134 +11,38 @@
 
             <x-alert />
 
-            <!-- Filter — desktop/tablet (≥768px), tidak berubah -->
-            <form method="GET" class="hidden md:flex mb-4 bg-white p-4 rounded-lg shadow-sm flex-wrap gap-3 items-end">
-                <div>
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Dari Tanggal</label>
-                    <input type="date" name="from" value="{{ request('from', $from->toDateString()) }}"
-                           class="rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Sampai Tanggal</label>
-                    <input type="date" name="to" value="{{ request('to', $to->toDateString()) }}"
-                           class="rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                </div>
-                <div class="min-w-[160px]">
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Kasir</label>
-                    <select name="user_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                        <option value="">Semua</option>
-                        @foreach ($kasirList as $k)
-                            <option value="{{ $k->id }}" @selected(request('user_id') == $k->id)>{{ $k->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="min-w-[140px]">
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Metode Bayar</label>
-                    <select name="payment_method" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                        <option value="">Semua</option>
-                        <option value="cash" @selected(request('payment_method') === 'cash')>Cash</option>
-                        <option value="debit" @selected(request('payment_method') === 'debit')>Debit</option>
-                        <option value="qris" @selected(request('payment_method') === 'qris')>QRIS</option>
-                        <option value="transfer" @selected(request('payment_method') === 'transfer')>Transfer</option>
-                    </select>
-                </div>
-                <button type="submit" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-md text-sm font-medium text-gray-700">
-                    Filter
-                </button>
-                <a href="{{ route('admin.laporan.penjualan.pdf', request()->query()) }}"
-                   class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-md text-sm font-medium">
-                    Export PDF
-                </a>
-            </form>
+            @include('admin.laporan._filter', ['pdfRoute' => 'admin.laporan.penjualan.pdf', 'advanced' => true])
 
-            <!-- Filter — mobile (<768px): dilipat (accordion), field & nama input SAMA
-                 persis dengan versi desktop di atas supaya query string yang dihasilkan
-                 identik, cuma tampilannya yang beda. -->
-            <div class="md:hidden mb-4">
-                <button type="button" data-collapse-toggle="filter-laporan-mobile"
-                        class="w-full flex items-center justify-between bg-white border border-gray-200 rounded-lg px-4 py-3 text-sm font-semibold text-gray-700">
-                    <span>Filter &amp; Rentang Tanggal</span>
-                    <x-icon name="chevron-down" class="w-4 h-4 text-gray-400 transition-transform" data-collapse-chevron="filter-laporan-mobile" />
-                </button>
-                <form method="GET" id="filter-laporan-mobile" class="hidden mt-2 bg-white border border-gray-200 rounded-lg p-4 space-y-3">
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-medium text-gray-500 mb-1">Dari Tanggal</label>
-                            <input type="date" name="from" value="{{ request('from', $from->toDateString()) }}"
-                                   class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-medium text-gray-500 mb-1">Sampai Tanggal</label>
-                            <input type="date" name="to" value="{{ request('to', $to->toDateString()) }}"
-                                   class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                        </div>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-500 mb-1">Kasir</label>
-                        <select name="user_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                            <option value="">Semua</option>
-                            @foreach ($kasirList as $k)
-                                <option value="{{ $k->id }}" @selected(request('user_id') == $k->id)>{{ $k->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-500 mb-1">Metode Bayar</label>
-                        <select name="payment_method" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                            <option value="">Semua</option>
-                            <option value="cash" @selected(request('payment_method') === 'cash')>Cash</option>
-                            <option value="debit" @selected(request('payment_method') === 'debit')>Debit</option>
-                            <option value="qris" @selected(request('payment_method') === 'qris')>QRIS</option>
-                            <option value="transfer" @selected(request('payment_method') === 'transfer')>Transfer</option>
-                        </select>
-                    </div>
-                    <div class="flex gap-2 pt-1">
-                        <button type="submit" class="flex-1 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-semibold">
-                            Terapkan Filter
-                        </button>
-                        <a href="{{ route('admin.laporan.penjualan.pdf', request()->query()) }}"
-                           class="px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-md text-sm font-medium">
-                            PDF
-                        </a>
-                    </div>
-                </form>
-            </div>
+            @php
+                // Penanda retur per baris (turunan qty teretur, lihat Transaction::returnState()).
+                $returBadge = [
+                    'partial' => ['Diretur sebagian', 'bg-amber-100 text-amber-800'],
+                    'full' => ['Diretur penuh', 'bg-gray-200 text-gray-700'],
+                ];
+            @endphp
 
-            <!-- Ringkasan: omzet BERSIH = penjualan kotor - retur pelanggan -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-2">
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Penjualan Kotor</div>
-                    <div class="text-xl font-semibold text-gray-900 mt-1">Rp {{ number_format($penjualan_kotor, 0, ',', '.') }}</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Retur Pelanggan</div>
-                    <div @class(['text-xl font-semibold mt-1', 'text-red-600' => $total_retur > 0, 'text-gray-900' => $total_retur === 0])>
-                        {{ $total_retur > 0 ? '− ' : '' }}Rp {{ number_format($total_retur, 0, ',', '.') }}
-                    </div>
-                    <div class="text-xs text-gray-400 mt-0.5">
-                        {{ number_format($jumlah_retur, 0, ',', '.') }} retur
+            <!-- Ringkasan: satu angka utama (penjualan bersih) beserta rumusnya, bukan 5 kartu sejajar -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
+                <div class="md:col-span-2 bg-white p-5 rounded-lg shadow-sm ring-1 ring-primary-100">
+                    <div class="text-sm text-gray-600">Penjualan bersih</div>
+                    <div class="text-3xl font-bold text-gray-900 mt-1">Rp {{ number_format($total_omzet, 0, ',', '.') }}</div>
+                    <div class="text-sm text-gray-600 mt-1">
+                        Rp {{ number_format($penjualan_kotor, 0, ',', '.') }} &minus; retur Rp {{ number_format($total_retur, 0, ',', '.') }}
+                        ({{ number_format($jumlah_retur, 0, ',', '.') }} retur)
                         @if ($jumlah_retur > 0)
-                            &middot; <a href="{{ route('admin.retur-penjualan.index') }}" class="text-indigo-600 hover:underline">lihat</a>
+                            &middot; <a href="{{ route('admin.retur-penjualan.index') }}" class="text-primary-700 hover:underline">Lihat retur</a>
                         @endif
                     </div>
                 </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm ring-1 ring-indigo-100">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Total Omzet (Bersih)</div>
-                    <div class="text-xl font-semibold text-gray-900 mt-1">Rp {{ number_format($total_omzet, 0, ',', '.') }}</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Jumlah Transaksi</div>
-                    <div class="text-xl font-semibold text-gray-900 mt-1">{{ number_format($jumlah_transaksi, 0, ',', '.') }}</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Rata-rata / Transaksi</div>
-                    <div class="text-xl font-semibold text-gray-900 mt-1">Rp {{ number_format($rata_rata, 0, ',', '.') }}</div>
+                <div class="bg-white p-5 rounded-lg shadow-sm">
+                    <div class="text-sm text-gray-600">Rata-rata per transaksi</div>
+                    <div class="text-2xl font-semibold text-gray-900 mt-1">Rp {{ number_format($rata_rata, 0, ',', '.') }}</div>
+                    <div class="text-sm text-gray-600 mt-1">dari {{ number_format($jumlah_transaksi, 0, ',', '.') }} transaksi, sebelum retur</div>
                 </div>
             </div>
-            <p class="text-xs text-gray-400 mb-4">
-                Omzet bersih = penjualan kotor &minus; retur. Retur dihitung menurut <strong>tanggal retur</strong>
-                (bisa atas penjualan periode lain); filter kasir &amp; metode bayar mengikuti transaksi asal.
-                Rata-rata dihitung dari penjualan kotor.
+            <p class="text-xs text-gray-600 mb-4">
+                Retur dihitung menurut tanggal retur, jadi bisa berasal dari penjualan periode lain.
+                Total per baris di bawah adalah nilai asli sebelum retur.
             </p>
 
             <!-- Tabel — desktop/tablet (≥768px) -->
@@ -155,8 +59,14 @@
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @forelse ($transaksi as $trx)
+                            @php $returState = $trx->returnState(); @endphp
                             <tr>
-                                <td class="px-4 py-3 font-medium text-gray-900">{{ $trx->invoice_number }}</td>
+                                <td class="px-4 py-3 font-medium text-gray-900">
+                                    {{ $trx->invoice_number }}
+                                    @if (isset($returBadge[$returState]))
+                                        <span class="ml-1.5 inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold {{ $returBadge[$returState][1] }}">{{ $returBadge[$returState][0] }}</span>
+                                    @endif
+                                </td>
                                 <td class="px-4 py-3 text-gray-500">{{ $trx->created_at->format('d/m/Y H:i') }}</td>
                                 <td class="px-4 py-3 text-gray-500">{{ $trx->user->name }}</td>
                                 <td class="px-4 py-3 text-center text-gray-500">{{ ucfirst($trx->payment_method) }}</td>
@@ -176,6 +86,7 @@
             <!-- Kartu — mobile (<768px), menggantikan tabel yang tadinya harus digeser horizontal -->
             <div class="md:hidden space-y-2.5">
                 @forelse ($transaksi as $trx)
+                    @php $returState = $trx->returnState(); @endphp
                     <div class="bg-white border border-gray-200 rounded-xl p-3.5">
                         <div class="flex items-center justify-between gap-3">
                             <span class="text-sm font-semibold text-gray-900">{{ $trx->invoice_number }}</span>
@@ -194,6 +105,9 @@
                             ])>
                                 {{ $trx->payment_method }}
                             </span>
+                            @if (isset($returBadge[$returState]))
+                                <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold {{ $returBadge[$returState][1] }}">{{ $returBadge[$returState][0] }}</span>
+                            @endif
                         </div>
                     </div>
                 @empty

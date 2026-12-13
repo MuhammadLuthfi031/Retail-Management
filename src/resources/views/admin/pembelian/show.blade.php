@@ -239,7 +239,7 @@
             </div>
 
             @if ($valueSummary['count'] > 0)
-                @include('admin.pembelian._ringkasan-nilai', ['po' => $po, 'valueSummary' => $valueSummary])
+                @include('admin.pembelian.ringkasan-nilai', ['po' => $po, 'valueSummary' => $valueSummary])
             @endif
 
             @include('gudang.partials.retur-supplier-card', ['po' => $po, 'canReturn' => $canReturn, 'showValues' => true])

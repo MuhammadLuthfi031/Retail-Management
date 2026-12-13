@@ -96,8 +96,9 @@ Route::middleware(['auth', 'no-cache'])->group(function () {
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-        // Laporan (§7.3 spesifikasi) — 3 laporan + export PDF masing-masing.
+        // Laporan (§7.3 spesifikasi) — Ringkasan + 3 laporan rincian (+ export PDF masing-masing).
         Route::prefix('laporan')->name('laporan.')->group(function () {
+            Route::get('/', [LaporanController::class, 'ringkasan'])->name('ringkasan');
             Route::get('/penjualan', [LaporanController::class, 'penjualan'])->name('penjualan');
             Route::get('/penjualan/pdf', [LaporanController::class, 'penjualanPdf'])->name('penjualan.pdf');
             Route::get('/laba-rugi', [LaporanController::class, 'labaRugi'])->name('laba-rugi');

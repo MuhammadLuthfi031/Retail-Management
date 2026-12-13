@@ -5,133 +5,158 @@
         </h2>
     </x-slot>
 
+    @php
+        // Status stok ditulis dengan kata (bukan hanya warna): [label, kelas badge].
+        $statusBadge = [
+            'habis' => ['Habis', 'bg-red-100 text-red-800'],
+            'hampir' => ['Hampir habis', 'bg-yellow-100 text-yellow-800'],
+            'aman' => ['Aman', 'bg-emerald-100 text-emerald-800'],
+        ];
+        $statusAktif = request('status');
+        $urlStatus = fn (?string $st) => route('admin.laporan.stok', array_merge(
+            request()->except(['status', 'page', 'low_stock']),
+            $st ? ['status' => $st] : []
+        ));
+        // Banyak produk berstok 0 biasanya berarti stok awal belum diisi, bukan benar-benar habis.
+        $banyakHabis = $ringkasanStatus['total'] > 0 && $ringkasanStatus['habis'] * 2 >= $ringkasanStatus['total'];
+    @endphp
+
     <div class="py-8">
         <div class="max-w-6xl mx-auto sm:px-6 lg:px-8">
             @include('admin.laporan._tabs')
 
             <x-alert />
 
-            <!-- Ringkasan -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Nilai Inventori (stok × HPP)</div>
-                    <div class="text-2xl font-semibold text-gray-900 mt-1">Rp {{ number_format($totalNilaiInventori, 0, ',', '.') }}</div>
+            <p class="text-sm text-gray-600 mb-3">Kondisi stok saat ini, tidak tergantung periode.</p>
+
+            @if ($banyakHabis)
+                <div role="note" class="mb-4 rounded-lg bg-yellow-50 border border-yellow-300 px-4 py-3 text-sm text-yellow-900">
+                    {{ number_format($ringkasanStatus['habis'], 0, ',', '.') }} dari {{ number_format($ringkasanStatus['total'], 0, ',', '.') }} produk berstok 0.
+                    Kemungkinan stok awal belum diisi. Isi lewat Penerimaan Barang atau Stok Opname.
+                    <a href="{{ route('gudang.stok.index') }}" class="font-medium text-primary-700 underline">Buka Stok Opname &rsaquo;</a>
                 </div>
+            @endif
+
+            <!-- Ringkasan: tiga status (bisa diklik untuk menyaring) + nilai persediaan -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                @foreach (['habis' => 'text-red-700', 'hampir' => 'text-yellow-800', 'aman' => 'text-emerald-700'] as $st => $warna)
+                    <a href="{{ $statusAktif === $st ? $urlStatus(null) : $urlStatus($st) }}"
+                       @if ($statusAktif === $st) aria-current="true" @endif
+                       @class([
+                           'block bg-white p-4 rounded-lg shadow-sm hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+                           'ring-2 ring-primary-600' => $statusAktif === $st,
+                       ])>
+                        <div class="text-sm text-gray-600">{{ $statusBadge[$st][0] }}</div>
+                        <div class="text-2xl font-bold mt-1 {{ $warna }}">{{ number_format($ringkasanStatus[$st], 0, ',', '.') }}</div>
+                        <div class="text-xs text-gray-600 mt-1">{{ $statusAktif === $st ? 'Klik untuk tampilkan semua' : 'Klik untuk menyaring' }}</div>
+                    </a>
+                @endforeach
                 <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Produk Stok Menipis</div>
-                    <div class="text-2xl font-semibold text-red-600 mt-1">{{ $lowStockProducts->count() }}</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Jumlah SKU</div>
-                    <div class="text-2xl font-semibold text-gray-900 mt-1">{{ $produk->total() }}</div>
+                    <div class="text-sm text-gray-600">Nilai persediaan (harga modal)</div>
+                    <div class="text-2xl font-bold text-gray-900 mt-1">Rp {{ number_format($totalNilaiInventori, 0, ',', '.') }}</div>
+                    <div class="text-xs text-gray-600 mt-1">Stok &times; harga pokok rata-rata, bukan harga jual</div>
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
-                <!-- Produk Terlaris -->
-                <div class="bg-white shadow-sm sm:rounded-lg p-4">
-                    <div class="flex items-center justify-between mb-3">
-                        <h3 class="font-medium text-gray-800">Produk Terlaris <span class="text-xs font-normal text-gray-400">(bersih, setelah retur)</span></h3>
-                        <form method="GET" class="flex gap-2 items-center text-xs">
-                            <input type="date" name="from" value="{{ request('from', $from->toDateString()) }}" class="rounded-md border-gray-300 text-xs">
-                            <span class="text-gray-400">—</span>
-                            <input type="date" name="to" value="{{ request('to', $to->toDateString()) }}" class="rounded-md border-gray-300 text-xs">
-                            @foreach (request()->except(['from', 'to', 'page']) as $key => $val)
-                                <input type="hidden" name="{{ $key }}" value="{{ $val }}">
-                            @endforeach
-                            <button type="submit" class="px-2 py-1 bg-gray-100 hover:bg-gray-200 rounded text-gray-700">Terapkan</button>
-                        </form>
-                    </div>
-                    <ol class="space-y-1.5 text-sm">
-                        @forelse ($terlaris as $i => $row)
-                            <li class="flex items-center justify-between">
-                                <span class="text-gray-700">{{ $i + 1 }}. {{ $row->product_name }}</span>
-                                <span class="text-gray-400 whitespace-nowrap ml-2">Rp {{ number_format($row->omzet, 0, ',', '.') }}</span>
-                            </li>
-                        @empty
-                            <li class="text-gray-400">Belum ada penjualan di rentang ini.</li>
-                        @endforelse
-                    </ol>
-                </div>
-
-                <!-- Stok Menipis -->
-                <div class="bg-white shadow-sm sm:rounded-lg p-4">
-                    <h3 class="font-medium text-gray-800 mb-3">Stok Menipis</h3>
-                    <ol class="space-y-1.5 text-sm max-h-64 overflow-y-auto">
-                        @forelse ($lowStockProducts as $p)
-                            <li class="flex items-center justify-between">
-                                <span class="text-gray-700">{{ $p->name }}</span>
-                                <span class="text-red-600 font-medium whitespace-nowrap ml-2">{{ $p->formatStock((float) $p->stock) }}</span>
-                            </li>
-                        @empty
-                            <li class="text-gray-400">Tidak ada produk dengan stok menipis. 👍</li>
-                        @endforelse
-                    </ol>
-                </div>
-            </div>
-
-            <!-- Filter tabel inventori -->
+            <!-- Kategori + export -->
             <form method="GET" class="mb-4 bg-white p-4 rounded-lg shadow-sm flex flex-wrap gap-3 items-end">
-                <input type="hidden" name="from" value="{{ request('from', $from->toDateString()) }}">
-                <input type="hidden" name="to" value="{{ request('to', $to->toDateString()) }}">
-                <div class="min-w-[180px]">
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Kategori</label>
-                    <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                        <option value="">Semua Kategori</option>
+                @if (in_array($statusAktif, ['habis', 'hampir', 'aman'], true))
+                    <input type="hidden" name="status" value="{{ $statusAktif }}">
+                @endif
+                <div class="flex-1 min-w-[180px]">
+                    <label for="filter-kategori" class="block text-xs font-medium text-gray-600 mb-1">Kategori</label>
+                    <select id="filter-kategori" name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
+                        <option value="">Semua kategori</option>
                         @foreach ($categories as $cat)
                             <option value="{{ $cat->id }}" @selected(request('category_id') == $cat->id)>{{ $cat->name }}</option>
                         @endforeach
                     </select>
                 </div>
-                <label class="flex items-center gap-2 text-sm text-gray-600 pb-2">
-                    <input type="checkbox" name="low_stock" value="1" @checked(request('low_stock'))
-                           class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
-                    Hanya stok menipis
-                </label>
-                <button type="submit" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-md text-sm font-medium text-gray-700">
-                    Filter
-                </button>
+                <button type="submit" class="min-h-[44px] px-5 rounded-md bg-primary-700 hover:bg-primary-800 text-white text-sm font-semibold">Terapkan</button>
                 <a href="{{ route('admin.laporan.stok.pdf', request()->query()) }}"
-                   class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-md text-sm font-medium">
+                   class="inline-flex items-center min-h-[44px] px-5 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-medium">
                     Export PDF
                 </a>
             </form>
 
-            <div class="bg-white shadow-sm sm:rounded-lg overflow-hidden overflow-x-auto">
+            <p class="text-sm text-gray-600 mb-2">
+                {{ number_format($produk->total(), 0, ',', '.') }} produk. Yang perlu dibeli tampil paling atas.
+            </p>
+
+            <!-- Tabel — desktop/tablet (≥768px) -->
+            <div class="hidden md:block bg-white shadow-sm sm:rounded-lg overflow-hidden overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200 text-sm">
                     <thead class="bg-gray-50">
                         <tr>
-                            <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Produk</th>
-                            <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Kategori</th>
-                            <th class="px-4 py-3 text-center font-medium text-gray-500 uppercase tracking-wider">Stok</th>
-                            <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">HPP / Satuan Dasar</th>
-                            <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Nilai Inventori</th>
+                            <th class="px-4 py-3 text-left font-medium text-gray-600 uppercase tracking-wider">Produk</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Stok</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Batas minimum</th>
+                            <th class="px-4 py-3 text-center font-medium text-gray-600 uppercase tracking-wider">Status</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Modal / satuan dasar</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Nilai persediaan</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @forelse ($produk as $p)
+                            @php $st = $p->stockStatus(); @endphp
                             <tr>
-                                <td class="px-4 py-3 font-medium text-gray-900">{{ $p->name }}</td>
-                                <td class="px-4 py-3 text-gray-500">{{ $p->category->name }}</td>
-                                <td class="px-4 py-3 text-center">
-                                    <span @class([
-                                        'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium',
-                                        'bg-red-100 text-red-700' => $p->isLowStock(),
-                                        'bg-gray-100 text-gray-700' => ! $p->isLowStock(),
-                                    ])>{{ $p->formatStock((float) $p->stock) }}</span>
+                                <td class="px-4 py-3">
+                                    <div class="font-medium text-gray-900">
+                                        {{ $p->name }}
+                                        @unless ($p->is_active)
+                                            <span class="ml-1 text-xs font-normal text-gray-600">(nonaktif)</span>
+                                        @endunless
+                                    </div>
+                                    <div class="text-xs text-gray-600">{{ $p->category->name }}</div>
                                 </td>
-                                <td class="px-4 py-3 text-right text-gray-500">Rp {{ number_format($p->average_cost, 0, ',', '.') }}</td>
+                                <td class="px-4 py-3 text-right text-gray-800">{{ $p->formatStock((float) $p->stock) }}</td>
+                                <td class="px-4 py-3 text-right text-gray-700">{{ $p->formatStock((float) $p->min_stock) }}</td>
+                                <td class="px-4 py-3 text-center">
+                                    <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold {{ $statusBadge[$st][1] }}">{{ $statusBadge[$st][0] }}</span>
+                                </td>
+                                <td class="px-4 py-3 text-right text-gray-700">Rp {{ number_format($p->average_cost, 0, ',', '.') }}</td>
                                 <td class="px-4 py-3 text-right font-medium text-gray-900">Rp {{ number_format($p->stock * $p->average_cost, 0, ',', '.') }}</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="px-6 py-10 text-center text-gray-400">
+                                <td colspan="6" class="px-6 py-10 text-center text-gray-500">
                                     Belum ada produk yang cocok dengan filter ini.
                                 </td>
                             </tr>
                         @endforelse
                     </tbody>
                 </table>
+            </div>
+
+            <!-- Kartu — mobile (<768px), data sama dengan tabel -->
+            <div class="md:hidden space-y-2.5">
+                @forelse ($produk as $p)
+                    @php $st = $p->stockStatus(); @endphp
+                    <div class="bg-white border border-gray-200 rounded-lg p-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="font-medium text-gray-900">
+                                    {{ $p->name }}
+                                    @unless ($p->is_active)
+                                        <span class="ml-1 text-xs font-normal text-gray-600">(nonaktif)</span>
+                                    @endunless
+                                </div>
+                                <div class="text-xs text-gray-600">{{ $p->category->name }}</div>
+                            </div>
+                            <span class="flex-none inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold {{ $statusBadge[$st][1] }}">{{ $statusBadge[$st][0] }}</span>
+                        </div>
+                        <div class="mt-2.5 pt-2.5 border-t border-dashed border-gray-200 grid grid-cols-2 gap-y-1.5 gap-x-3 text-xs">
+                            <div class="flex justify-between text-gray-600"><span>Stok</span><span class="text-gray-800 font-medium">{{ $p->formatStock((float) $p->stock) }}</span></div>
+                            <div class="flex justify-between text-gray-600"><span>Batas minimum</span><span class="text-gray-800 font-medium">{{ $p->formatStock((float) $p->min_stock) }}</span></div>
+                            <div class="flex justify-between text-gray-600"><span>Modal</span><span class="text-gray-800 font-medium">Rp {{ number_format($p->average_cost, 0, ',', '.') }}</span></div>
+                            <div class="flex justify-between text-gray-600"><span>Nilai</span><span class="text-gray-800 font-medium">Rp {{ number_format($p->stock * $p->average_cost, 0, ',', '.') }}</span></div>
+                        </div>
+                    </div>
+                @empty
+                    <div class="bg-white border border-gray-200 rounded-lg p-6 text-center text-gray-500 text-sm">
+                        Belum ada produk yang cocok dengan filter ini.
+                    </div>
+                @endforelse
             </div>
 
             <div class="mt-4">

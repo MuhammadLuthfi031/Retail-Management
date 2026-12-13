@@ -19,133 +19,89 @@
                 </div>
             @endif
 
-            <!-- Filter — desktop/tablet (≥768px), tidak berubah -->
-            <form method="GET" class="hidden md:flex mb-4 bg-white p-4 rounded-lg shadow-sm flex-wrap gap-3 items-end">
-                <div>
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Dari Tanggal</label>
-                    <input type="date" name="from" value="{{ request('from', $from->toDateString()) }}"
-                           class="rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-medium text-gray-500 mb-1">Sampai Tanggal</label>
-                    <input type="date" name="to" value="{{ request('to', $to->toDateString()) }}"
-                           class="rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                </div>
-                <button type="submit" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-md text-sm font-medium text-gray-700">
-                    Filter
-                </button>
-                <a href="{{ route('admin.laporan.laba-rugi.pdf', request()->query()) }}"
-                   class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-md text-sm font-medium">
-                    Export PDF
-                </a>
-            </form>
+            @include('admin.laporan._filter', ['pdfRoute' => 'admin.laporan.laba-rugi.pdf', 'advanced' => false])
 
-            <!-- Filter — mobile (<768px): dilipat, field sama persis -->
-            <div class="md:hidden mb-4">
-                <button type="button" data-collapse-toggle="filter-labarugi-mobile"
-                        class="w-full flex items-center justify-between bg-white border border-gray-200 rounded-lg px-4 py-3 text-sm font-semibold text-gray-700">
-                    <span>Filter Rentang Tanggal</span>
-                    <x-icon name="chevron-down" class="w-4 h-4 text-gray-400 transition-transform" data-collapse-chevron="filter-labarugi-mobile" />
-                </button>
-                <form method="GET" id="filter-labarugi-mobile" class="hidden mt-2 bg-white border border-gray-200 rounded-lg p-4 space-y-3">
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-medium text-gray-500 mb-1">Dari Tanggal</label>
-                            <input type="date" name="from" value="{{ request('from', $from->toDateString()) }}"
-                                   class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-medium text-gray-500 mb-1">Sampai Tanggal</label>
-                            <input type="date" name="to" value="{{ request('to', $to->toDateString()) }}"
-                                   class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+            <!-- Ringkasan: dibaca sebagai rumus (Penjualan − Modal = Untung kotor). Semua angka BERSIH dari retur pelanggan -->
+            <div class="bg-white p-5 rounded-lg shadow-sm mb-3">
+                <div class="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3 md:gap-5">
+                    <div>
+                        <div class="text-sm text-gray-600">Penjualan</div>
+                        <div class="text-2xl md:text-3xl font-bold text-gray-900 mt-1">Rp {{ number_format($totalOmzet, 0, ',', '.') }}</div>
+                        <div class="text-xs text-gray-600 mt-1">
+                            Rp {{ number_format($penjualanKotor, 0, ',', '.') }} &minus; retur Rp {{ number_format($totalRetur, 0, ',', '.') }} ({{ number_format($jumlahRetur, 0, ',', '.') }} retur)
                         </div>
                     </div>
-                    <div class="flex gap-2 pt-1">
-                        <button type="submit" class="flex-1 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-semibold">
-                            Terapkan Filter
-                        </button>
-                        <a href="{{ route('admin.laporan.laba-rugi.pdf', request()->query()) }}"
-                           class="px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-md text-sm font-medium">
-                            PDF
-                        </a>
+                    <div class="text-2xl text-gray-500 md:text-center" aria-hidden="true">&minus;</div>
+                    <div>
+                        <div class="text-sm text-gray-600">Modal barang terjual</div>
+                        <div class="text-2xl md:text-3xl font-bold text-gray-900 mt-1">Rp {{ number_format($totalHpp, 0, ',', '.') }}</div>
                     </div>
-                </form>
+                    <div class="text-2xl text-gray-500 md:text-center" aria-hidden="true">=</div>
+                    <div>
+                        <div class="text-sm text-gray-600">Untung kotor</div>
+                        <div @class([
+                            'text-2xl md:text-3xl font-bold mt-1',
+                            'text-emerald-700' => $totalLaba >= 0,
+                            'text-red-600' => $totalLaba < 0,
+                        ])>Rp {{ number_format($totalLaba, 0, ',', '.') }}</div>
+                        <div class="text-xs text-gray-600 mt-1">
+                            <span>Persen untung</span>
+                            <span class="font-semibold text-gray-800">{{ $margin }}%</span>
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <!-- Ringkasan: semua angka BERSIH dari retur pelanggan -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-2">
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Penjualan Kotor</div>
-                    <div class="text-xl font-semibold text-gray-900 mt-1">Rp {{ number_format($penjualanKotor, 0, ',', '.') }}</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Retur Pelanggan</div>
-                    <div @class(['text-xl font-semibold mt-1', 'text-red-600' => $totalRetur > 0, 'text-gray-900' => $totalRetur === 0])>
-                        {{ $totalRetur > 0 ? '− ' : '' }}Rp {{ number_format($totalRetur, 0, ',', '.') }}
-                    </div>
-                    <div class="text-xs text-gray-400 mt-0.5">{{ number_format($jumlahRetur, 0, ',', '.') }} retur</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Penjualan Bersih</div>
-                    <div class="text-xl font-semibold text-gray-900 mt-1">Rp {{ number_format($totalOmzet, 0, ',', '.') }}</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Total HPP</div>
-                    <div class="text-xl font-semibold text-gray-900 mt-1">Rp {{ number_format($totalHpp, 0, ',', '.') }}</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Laba Kotor</div>
-                    <div @class([
-                        'text-xl font-semibold mt-1',
-                        'text-emerald-600' => $totalLaba >= 0,
-                        'text-red-600' => $totalLaba < 0,
-                    ])>Rp {{ number_format($totalLaba, 0, ',', '.') }}</div>
-                </div>
-                <div class="bg-white p-4 rounded-lg shadow-sm">
-                    <div class="text-xs text-gray-400 uppercase tracking-wider">Margin</div>
-                    <div class="text-xl font-semibold text-gray-900 mt-1">{{ $margin }}%</div>
-                </div>
+            <div role="note" class="mb-3 rounded-lg bg-yellow-50 border border-yellow-300 px-4 py-3 text-sm text-yellow-900">
+                <strong>Ini bukan untung bersih.</strong> Belum dikurangi sewa, listrik, gaji, dan biaya lain.
             </div>
-            @if ($jumlahRetur > 0)
-                <p class="text-xs text-gray-400 mb-4">
-                    Retur dihitung menurut <strong>tanggal retur</strong>. HPP sudah dikurangi biaya barang retur yang
-                    <strong>layak jual</strong> dan kembali ke stok (Rp {{ number_format($hppRetur, 0, ',', '.') }});
-                    barang retur yang <strong>rusak</strong> tidak mengurangi HPP, sehingga menjadi kerugian di laba.
-                </p>
-            @else
-                <div class="mb-4"></div>
-            @endif
 
-            <!-- Tabel — desktop/tablet (≥768px), tidak berubah -->
+            <details class="mb-4 bg-white rounded-lg border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-700">
+                <summary class="cursor-pointer font-medium text-gray-800">Cara membaca angka ini</summary>
+                <ul class="mt-2 space-y-1.5 list-disc pl-5">
+                    <li>Penjualan sudah dikurangi retur pelanggan. Retur dihitung menurut <strong>tanggal retur</strong>, jadi bisa berasal dari penjualan periode lain.</li>
+                    <li>Modal barang terjual dihitung dari harga pokok rata-rata saat barang terjual. Untuk satu produk atau satu transaksi, anggap sebagai perkiraan yang baik.</li>
+                    <li>Persen untung = Untung kotor &divide; Penjualan.</li>
+                    @if ($jumlahRetur > 0)
+                        <li>
+                            Modal sudah dikurangi biaya barang retur yang <strong>layak jual</strong> dan kembali ke stok
+                            (Rp {{ number_format($hppRetur, 0, ',', '.') }}); barang retur yang <strong>rusak</strong> tidak mengurangi modal,
+                            sehingga menjadi kerugian di untung.
+                        </li>
+                    @endif
+                </ul>
+            </details>
+
+            <!-- Tabel — desktop/tablet (≥768px) -->
             <div class="hidden md:block bg-white shadow-sm sm:rounded-lg overflow-hidden overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200 text-sm">
                     <thead class="bg-gray-50">
                         <tr>
-                            <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Produk</th>
-                            <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Qty Terjual*</th>
-                            <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Omzet</th>
-                            <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">HPP</th>
-                            <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Laba</th>
-                            <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Margin</th>
+                            <th class="px-4 py-3 text-left font-medium text-gray-600 uppercase tracking-wider">Produk</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Terjual</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Penjualan</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Modal</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Untung</th>
+                            <th class="px-4 py-3 text-right font-medium text-gray-600 uppercase tracking-wider">Persen untung</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @forelse ($perProduk as $row)
                             <tr>
                                 <td class="px-4 py-3 font-medium text-gray-900">{{ $row->product_name }}</td>
-                                <td class="px-4 py-3 text-right text-gray-500">{{ rtrim(rtrim(number_format($row->qty_terjual, 3, ',', '.'), '0'), ',') }}</td>
-                                <td class="px-4 py-3 text-right text-gray-500">Rp {{ number_format($row->omzet, 0, ',', '.') }}</td>
-                                <td class="px-4 py-3 text-right text-gray-500">Rp {{ number_format($row->hpp, 0, ',', '.') }}</td>
+                                <td class="px-4 py-3 text-right text-gray-700">{{ rtrim(rtrim(number_format($row->qty_terjual, 3, ',', '.'), '0'), ',') }}{{ $row->unit !== '' ? ' '.$row->unit : '' }}</td>
+                                <td class="px-4 py-3 text-right text-gray-700">Rp {{ number_format($row->omzet, 0, ',', '.') }}</td>
+                                <td class="px-4 py-3 text-right text-gray-700">Rp {{ number_format($row->hpp, 0, ',', '.') }}</td>
                                 <td @class([
                                     'px-4 py-3 text-right font-medium',
-                                    'text-emerald-600' => $row->laba >= 0,
+                                    'text-emerald-700' => $row->laba >= 0,
                                     'text-red-600' => $row->laba < 0,
                                 ])>Rp {{ number_format($row->laba, 0, ',', '.') }}</td>
-                                <td class="px-4 py-3 text-right text-gray-500">{{ $row->margin }}%</td>
+                                <td class="px-4 py-3 text-right text-gray-700">{{ $row->margin }}%</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="px-6 py-10 text-center text-gray-400">
+                                <td colspan="6" class="px-6 py-10 text-center text-gray-500">
                                     Belum ada penjualan pada rentang tanggal ini.
                                 </td>
                             </tr>
@@ -162,36 +118,35 @@
                             <div class="font-medium text-gray-900 truncate">{{ $row->product_name }}</div>
                             <div @class([
                                 'flex-none font-semibold whitespace-nowrap',
-                                'text-emerald-600' => $row->laba >= 0,
+                                'text-emerald-700' => $row->laba >= 0,
                                 'text-red-600' => $row->laba < 0,
                             ])>Rp {{ number_format($row->laba, 0, ',', '.') }}</div>
                         </div>
                         <div class="mt-2.5 pt-2.5 border-t border-dashed border-gray-200 grid grid-cols-2 gap-y-1.5 gap-x-3 text-xs">
-                            <div class="flex justify-between text-gray-500">
-                                <span>Qty Terjual*</span>
-                                <span class="text-gray-700 font-medium">{{ rtrim(rtrim(number_format($row->qty_terjual, 3, ',', '.'), '0'), ',') }}</span>
+                            <div class="flex justify-between text-gray-600">
+                                <span>Terjual</span>
+                                <span class="text-gray-800 font-medium">{{ rtrim(rtrim(number_format($row->qty_terjual, 3, ',', '.'), '0'), ',') }}{{ $row->unit !== '' ? ' '.$row->unit : '' }}</span>
                             </div>
-                            <div class="flex justify-between text-gray-500">
-                                <span>Margin</span>
-                                <span class="text-gray-700 font-medium">{{ $row->margin }}%</span>
+                            <div class="flex justify-between text-gray-600">
+                                <span>Persen untung</span>
+                                <span class="text-gray-800 font-medium">{{ $row->margin }}%</span>
                             </div>
-                            <div class="flex justify-between text-gray-500">
-                                <span>Omzet</span>
-                                <span class="text-gray-700 font-medium">Rp {{ number_format($row->omzet, 0, ',', '.') }}</span>
+                            <div class="flex justify-between text-gray-600">
+                                <span>Penjualan</span>
+                                <span class="text-gray-800 font-medium">Rp {{ number_format($row->omzet, 0, ',', '.') }}</span>
                             </div>
-                            <div class="flex justify-between text-gray-500">
-                                <span>HPP</span>
-                                <span class="text-gray-700 font-medium">Rp {{ number_format($row->hpp, 0, ',', '.') }}</span>
+                            <div class="flex justify-between text-gray-600">
+                                <span>Modal</span>
+                                <span class="text-gray-800 font-medium">Rp {{ number_format($row->hpp, 0, ',', '.') }}</span>
                             </div>
                         </div>
                     </div>
                 @empty
-                    <div class="bg-white border border-gray-200 rounded-lg p-6 text-center text-gray-400 text-sm">
+                    <div class="bg-white border border-gray-200 rounded-lg p-6 text-center text-gray-500 text-sm">
                         Belum ada penjualan pada rentang tanggal ini.
                     </div>
                 @endforelse
             </div>
-            <p class="text-xs text-gray-400 mt-2">*Qty dalam satuan dasar produk masing-masing.</p>
         </div>
     </div>
 </x-app-layout>

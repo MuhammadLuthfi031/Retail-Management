@@ -4,76 +4,101 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
-use App\Models\PurchaseOrderItem;
+use App\Models\ProductUnit;
+use App\Models\PurchaseReturn;
 use App\Models\Transaction;
 use App\Models\TransactionDetail;
-use App\Services\PurchaseReturnReport;
+use App\Services\Backup\BackupService;
+use App\Services\GrossProfitReport;
 use App\Services\SalesReturnReport;
 use Carbon\Carbon;
-use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 /**
- * Dashboard Admin (§7.1 spesifikasi). Angka penjualan di sini BERSIH: dikurangi retur pelanggan
- * (menurut tanggal retur) lewat SalesReturnReport — sama persis dengan Modul Laporan.
+ * Dashboard Admin (§7.1 spesifikasi): HARI INI dan hal yang perlu tindakan, bukan alat analisis.
+ * Periode lain dan rincian ada di menu Laporan.
  *
- * Prinsip desain: dashboard ini untuk
- * "sekali lihat langsung paham", BUKAN alat analisis mendalam (itu sudah ada
- * tempatnya di Modul Laporan). Karena itu rentang waktu grafik/list di sini
- * sengaja dibatasi cuma 2 pilihan (7/30 hari), bukan filter tanggal bebas.
+ * Isi: tiga angka hari ini (penjualan bersih, untung kotor, jumlah transaksi), "Perlu perhatian"
+ * (retur supplier menunggu, produk habis, status backup), grafik penjualan bersih 7 hari terakhir,
+ * dan 5 produk terlaris hari ini. Angka penjualan BERSIH (dikurangi retur menurut tanggal retur)
+ * lewat SalesReturnReport, dan untung lewat GrossProfitReport: sama persis dengan Modul Laporan.
  */
 class DashboardController extends Controller
 {
-    public function index(Request $request): View
+    /** Jendela grafik: 7 hari terakhir termasuk hari ini (periode lain ada di Laporan). */
+    private const HARI_GRAFIK = 7;
+
+    public function index(): View
     {
-        $days = in_array((int) $request->query('days'), [7, 30], true) ? (int) $request->query('days') : 7;
-        $from = Carbon::today()->subDays($days - 1);
-        // endOfDay() — BUKAN sekadar Carbon::today() (=00:00:00) — supaya
-        // whereBetween() di 3 method grafik di bawah tidak kehilangan
-        // transaksi hari ini yang timestamp-nya sudah lewat tengah malam
-        // (lihat §QA-006 & test regresinya, DashboardTest).
-        $to = Carbon::today()->endOfDay();
+        $hariIni = Carbon::today();
+        // endOfDay() — BUKAN sekadar Carbon::today() (=00:00:00) — supaya whereBetween() tidak
+        // kehilangan transaksi hari ini yang timestamp-nya sudah lewat tengah malam (QA-006).
+        $akhirHariIni = Carbon::today()->endOfDay();
 
         return view('admin.dashboard', [
-            'days' => $days,
             'kpi' => $this->kpiHariIni(),
-            'grafikPenjualan' => $this->grafikPenjualan($from, $to),
-            'grafikBarangMasuk' => $this->grafikBarangMasuk($from, $to),
-            'returSupplier' => PurchaseReturnReport::summary($from, $to),
-            'produkTerlaris' => $this->produkTerlaris($from, $to),
-            'riwayatTerbaru' => $this->riwayatTerbaru(),
-            'stokMenipis' => $this->stokMenipis(),
+            'perhatian' => $this->perluPerhatian(),
+            'grafikPenjualan' => $this->grafikPenjualan($hariIni->copy()->subDays(self::HARI_GRAFIK - 1), $akhirHariIni),
+            'produkTerlaris' => $this->produkTerlaris($hariIni, $akhirHariIni),
         ]);
     }
 
-    /** Ringkasan HARI INI — selalu hari ini, tidak ikut toggle 7/30 hari. */
+    /** Ringkasan HARI INI — selalu hari ini. */
     private function kpiHariIni(): array
     {
-        $base = fn () => Transaction::where('status', 'completed')->whereDate('created_at', Carbon::today());
+        $hariIni = Carbon::today();
+        $akhir = Carbon::today()->endOfDay();
 
-        // 1 query gabungan (COUNT + SUM sekaligus) menggantikan 2 query
-        // terpisah yang sebelumnya ada di sini — pola yang sama persis dengan
-        // LaporanController::penjualanData() (§5 temuan #5). toBase() supaya
-        // turun ke query builder polos, bukan hydrate model Transaction yang
-        // tidak dipakai sama sekali di sini.
-        $summary = $base()->toBase()->selectRaw('COUNT(*) as jumlah, COALESCE(SUM(grand_total), 0) as total')->first();
-        $jumlahTransaksi = (int) $summary->jumlah;
-        $omzetKotor = (int) $summary->total;
+        // 1 query gabungan (COUNT + SUM sekaligus); toBase() supaya tidak hydrate model yang tak dipakai.
+        $summary = Transaction::where('status', 'completed')->whereDate('created_at', $hariIni)
+            ->toBase()->selectRaw('COUNT(*) as jumlah, COALESCE(SUM(grand_total), 0) as total')->first();
 
         // Retur yang TERJADI hari ini (apa pun tanggal jual transaksinya).
-        $retur = SalesReturnReport::summary(Carbon::today(), Carbon::today()->endOfDay());
+        $retur = SalesReturnReport::summary($hariIni, $akhir);
 
         return [
-            'omzet' => $omzetKotor - $retur['total'], // BERSIH
-            'omzet_kotor' => $omzetKotor,
-            'retur' => $retur['total'],
-            'jumlah_retur' => $retur['count'],
-            'jumlah_transaksi' => $jumlahTransaksi,
-            // Rata-rata = nilai keranjang saat penjualan (kotor), sama seperti Laporan Penjualan.
-            'rata_rata' => $jumlahTransaksi > 0 ? (int) round($omzetKotor / $jumlahTransaksi) : 0,
-            'stok_menipis_count' => Product::active()->lowStock()->count(),
+            'omzet' => (int) $summary->total - $retur['total'], // BERSIH
+            'jumlah_transaksi' => (int) $summary->jumlah,
+            // Rumus yang sama dengan Laporan (tab Ringkasan & Untung).
+            'untung_kotor' => GrossProfitReport::summary($hariIni, $akhir)['untung'],
         ];
+    }
+
+    /**
+     * Hal yang butuh tindakan Admin. Semua dihitung saat ini (bukan per periode).
+     *
+     * @return array{retur_supplier: int, produk_habis: int, backup: array{status: string, label: string, waktu: ?Carbon}}
+     */
+    private function perluPerhatian(): array
+    {
+        return [
+            // Retur ke supplier yang belum diselesaikan Admin (tab "Menunggu" di halaman Retur ke Supplier).
+            'retur_supplier' => PurchaseReturn::where('status', 'pending')->count(),
+            // Hanya produk aktif; sama dengan angka "Habis" di Laporan > Stok.
+            'produk_habis' => Product::active()->habis()->count(),
+            'backup' => $this->statusBackup(),
+        ];
+    }
+
+    /**
+     * Ringkas kesehatan backup jadi satu kata untuk Dashboard (rinciannya ada di menu Backup).
+     * Urutan: belum ada > gagal (setelah sukses terakhir) > sudah lama > berhasil.
+     */
+    private function statusBackup(): array
+    {
+        $status = app(BackupService::class)->status();
+        $sukses = $status['last_success_at'];
+        $gagal = $status['last_failure_at'];
+
+        [$kode, $label] = match (true) {
+            $sukses === null => ['belum', 'Belum ada'],
+            $gagal !== null && $gagal->gt($sukses) => ['gagal', 'Gagal'],
+            $status['stale'] => ['lama', 'Sudah lama'],
+            default => ['berhasil', 'Berhasil'],
+        };
+
+        return ['status' => $kode, 'label' => $label, 'waktu' => $sukses];
     }
 
     /** Tren omzet harian (transaksi selesai) untuk grafik. */
@@ -88,37 +113,6 @@ class DashboardController extends Controller
         // Neto per hari: penjualan hari itu dikurangi retur yang terjadi hari itu. Bisa negatif bila
         // retur hari itu lebih besar dari penjualannya — sengaja TIDAK dipotong ke 0 (angka jujur).
         return $this->buildDailySeries($rows, $from, $to, SalesReturnReport::perDate($from, $to));
-    }
-
-    /**
-     * Tren NILAI barang masuk harian — dihitung LANGSUNG dari
-     * PurchaseOrderItem (quantity_received x unit_price), dikelompokkan per
-     * tanggal received_at (kapan gudang konfirmasi penerimaan).
-     *
-     * SENGAJA TIDAK pakai StockMovement type='in': kolom itu juga dipakai
-     * untuk "stok awal saat produk pertama kali dibuat" (lihat
-     * ProductController::store()), yang BUKAN barang masuk dari pembelian —
-     * kalau ikut terhitung, grafik ini akan salah baca tiap kali ada produk
-     * baru ditambahkan (melonjak palsu, bukan cerminan aktivitas pembelian
-     * yang sesungguhnya). Query ke PurchaseOrderItem langsung menghindari
-     * ambiguitas itu sama sekali.
-     *
-     * Hasilnya NETO terhadap retur ke supplier — lihat PurchaseReturnReport.
-     */
-    private function grafikBarangMasuk(Carbon $from, Carbon $to): array
-    {
-        $rows = PurchaseOrderItem::query()
-            ->whereNotNull('received_at')
-            ->where('quantity_received', '>', 0)
-            ->whereBetween('received_at', [$from, $to])
-            ->selectRaw('DATE(received_at) as tanggal, SUM(quantity_received * unit_price) as total')
-            ->groupBy('tanggal')
-            ->get();
-
-        // NETO per hari (QA-026): penerimaan PO dikurangi retur ke supplier (tanggal retur) dan ditambah
-        // barang pengganti yang diterima (tanggal penerimaan). Pengganti BUKAN barang masuk baru: ia hanya
-        // mengimbangi retur, jadi tidak pernah dijumlahkan ke bruto. Bisa negatif — sengaja tidak dipotong ke 0.
-        return $this->buildDailySeries($rows, $from, $to, PurchaseReturnReport::netDeductionPerDate($from, $to));
     }
 
     /** Isi tanggal yang kosong dengan 0, supaya grafik tidak bolong/miring. $subtract (opsional) dikurangkan per tanggal. */
@@ -148,7 +142,7 @@ class DashboardController extends Controller
     {
         $returPerProduk = SalesReturnReport::perProduct($from, $to);
 
-        return TransactionDetail::query()
+        $terlaris = TransactionDetail::query()
             ->join('transactions', 'transactions.id', '=', 'transaction_details.transaction_id')
             ->where('transactions.status', 'completed')
             ->whereBetween('transactions.created_at', [$from, $to])
@@ -173,25 +167,11 @@ class DashboardController extends Controller
             ->sortByDesc('total_omzet')
             ->take(5)
             ->values();
-    }
 
-    /** Aktivitas terbaru — selalu "10 transaksi terakhir", tidak ikut toggle periode. */
-    private function riwayatTerbaru(): Collection
-    {
-        return Transaction::with('user')
-            ->where('status', 'completed')
-            ->latest()
-            ->limit(10)
-            ->get();
-    }
+        // Qty di atas dalam satuan dasar; sertakan nama satuannya (1 query untuk semua baris).
+        $satuan = ProductUnit::whereIn('product_id', $terlaris->pluck('product_id'))
+            ->where('is_base_unit', true)->pluck('unit_name', 'product_id');
 
-    /** Maks 10 ditampilkan; hitung total lewat kpi.stok_menipis_count kalau lebih dari itu. */
-    private function stokMenipis(): Collection
-    {
-        // with('units'): formatStock() di view dashboard butuh ini (ambil
-        // satuan dasar dari collection units yang sudah ter-load) — kelewat
-        // saat preventLazyLoading() diaktifkan, baru ketahuan dari error di
-        // production. Pola sama seperti StockController::index().
-        return Product::with('units')->active()->lowStock()->orderBy('name')->limit(10)->get();
+        return $terlaris->each(fn ($row) => $row->unit = $satuan[$row->product_id] ?? '');
     }
 }

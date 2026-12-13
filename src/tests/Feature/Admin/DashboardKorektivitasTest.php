@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Admin;
 
-use App\Models\StockMovement;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -13,7 +12,7 @@ use Tests\TestCase;
 /**
  * QA-004 (bagian Dashboard, §7.1 spesifikasi) — korektivitas ANGKA yang
  * tampil di Admin/DashboardController: KPI hari ini, grafik penjualan,
- * grafik barang masuk, produk terlaris, riwayat terbaru, dan stok menipis.
+ * dan produk terlaris (bentuk Dashboard sesuai wireframe: hari ini + hal yang perlu tindakan).
  *
  * Dashboard adalah tempat pemilik toko "sekali lihat langsung paham", dan
  * kesalahan agregasi di sini TIDAK memunculkan error — hanya angka keliru di
@@ -25,7 +24,7 @@ use Tests\TestCase;
  * diganti nanti (lihat temuan timezone QA-004).
  *
  * Kalender uji: "hari ini" = 14 Okt 2026 12:00. Jendela 7 hari = 08–14 Okt,
- * jendela 30 hari = 15 Sep–14 Okt.
+ * grafik 7 hari tidak lagi punya padanan 30 hari.
  */
 class DashboardKorektivitasTest extends TestCase
 {
@@ -102,7 +101,7 @@ class DashboardKorektivitasTest extends TestCase
     // KPI hari ini
     // =====================================================================
 
-    public function test_kpi_omzet_jumlah_dan_rata_rata_hari_ini_dihitung_benar(): void
+    public function test_kpi_omzet_dan_jumlah_transaksi_hari_ini_dihitung_benar(): void
     {
         $this->trx(10000, '2026-10-14 08:00:00');
         $this->trx(20000, '2026-10-14 12:00:00');
@@ -112,16 +111,6 @@ class DashboardKorektivitasTest extends TestCase
 
         $this->assertSame(55000, $kpi['omzet']);
         $this->assertSame(3, $kpi['jumlah_transaksi']);
-        $this->assertSame(18333, $kpi['rata_rata']); // 55.000 / 3 = 18.333,33 -> dibulatkan
-    }
-
-    public function test_rata_rata_dibulatkan_bukan_dipotong(): void
-    {
-        $this->trx(10001, '2026-10-14 09:00:00');
-        $this->trx(10000, '2026-10-14 10:00:00');
-
-        // 20.001 / 2 = 10.000,5 -> round = 10.001 (dipotong akan 10.000).
-        $this->assertSame(10001, $this->kpi()['rata_rata']);
     }
 
     public function test_kpi_tanpa_transaksi_semua_nol_tanpa_pembagian_nol(): void
@@ -130,7 +119,7 @@ class DashboardKorektivitasTest extends TestCase
 
         $this->assertSame(0, $kpi['omzet']);
         $this->assertSame(0, $kpi['jumlah_transaksi']);
-        $this->assertSame(0, $kpi['rata_rata']);
+        $this->assertSame(0, $kpi['untung_kotor']);
     }
 
     public function test_omzet_memakai_grand_total_setelah_diskon_bukan_total_sebelum_diskon(): void
@@ -165,28 +154,16 @@ class DashboardKorektivitasTest extends TestCase
         $this->assertSame(2, $kpi['jumlah_transaksi']);
     }
 
-    public function test_kpi_selalu_hari_ini_dan_tidak_ikut_toggle_7_30_hari(): void
+    public function test_kpi_hanya_hari_ini_walau_ada_transaksi_di_hari_hari_sebelumnya(): void
     {
         $this->trx(5000, '2026-10-14 10:00:00');
-        $this->trx(7000, '2026-10-05 10:00:00'); // 9 hari lalu: ikut grafik 30 hari, bukan KPI
+        $this->trx(7000, '2026-10-12 10:00:00'); // 2 hari lalu: ikut grafik 7 hari, bukan KPI
 
-        $this->assertSame($this->kpi(['days' => 7]), $this->kpi(['days' => 30]));
-        $this->assertSame(5000, $this->kpi(['days' => 30])['omzet']);
+        $kpi = $this->kpi();
+
+        $this->assertSame(5000, $kpi['omzet']);
+        $this->assertSame(1, $kpi['jumlah_transaksi']);
     }
-
-    public function test_kpi_stok_menipis_hanya_produk_aktif_dengan_batas_sama_dengan(): void
-    {
-        $this->makeProduct(['stock' => 5, 'min_stock' => 5]);                          // 5 <= 5 -> menipis
-        $this->makeProduct(['stock' => 0, 'min_stock' => 5]);                          // menipis
-        $this->makeProduct(['stock' => 5.001, 'min_stock' => 5]);                      // sedikit di atas -> aman
-        $this->makeProduct(['stock' => 0, 'min_stock' => 5, 'is_active' => false]);    // nonaktif -> diabaikan
-
-        $this->assertSame(2, $this->kpi()['stok_menipis_count']);
-    }
-
-    // =====================================================================
-    // Grafik penjualan
-    // =====================================================================
 
     public function test_grafik_penjualan_7_hari_menjumlah_per_hari_dan_mengisi_hari_kosong_dengan_nol(): void
     {
@@ -230,112 +207,13 @@ class DashboardKorektivitasTest extends TestCase
         $this->assertSame(1000, $this->seri('grafikPenjualan')['14 Oct']);
     }
 
-    public function test_toggle_30_hari_memperluas_jendela_dan_default_serta_input_aneh_jatuh_ke_7_hari(): void
+    public function test_grafik_selalu_7_hari_dan_parameter_days_lama_diabaikan(): void
     {
-        $this->trx(3000, '2026-09-20 10:00:00'); // 24 hari lalu: hanya masuk jendela 30 hari
-
-        $this->assertCount(7, $this->seri('grafikPenjualan'));
-        $this->assertSame(0, array_sum($this->seri('grafikPenjualan')));
-
-        $s30 = $this->seri('grafikPenjualan', ['days' => 30]);
-        $this->assertCount(30, $s30);
-        $this->assertSame('15 Sep', array_key_first($s30));
-        $this->assertSame('14 Oct', array_key_last($s30));
-        $this->assertSame(3000, $s30['20 Sep']);
-
-        foreach (['abc', '14', '0', '-5', '', '7.5', '300'] as $aneh) {
-            $this->assertCount(7, $this->seri('grafikPenjualan', ['days' => $aneh]), "days={$aneh} harus jatuh ke 7 hari");
+        // Toggle 7/30 hari sudah dihapus dari Dashboard (periode lain ada di Laporan).
+        foreach ([[], ['days' => 30], ['days' => 'abc'], ['days' => 0]] as $query) {
+            $this->assertCount(7, $this->seri('grafikPenjualan', $query));
         }
-
-        $this->dash(['days' => 30])->assertViewHas('days', 30);
-        $this->dash(['days' => 'abc'])->assertViewHas('days', 7);
     }
-
-    // =====================================================================
-    // Grafik barang masuk (nilai penerimaan PO)
-    // =====================================================================
-
-    public function test_grafik_barang_masuk_nilai_adalah_qty_diterima_kali_harga_beli_per_hari_penerimaan(): void
-    {
-        $this->makePurchaseOrder(['status' => 'received'], [
-            // 4 dari 10 dus diterima: nilai = 4 x 100.000 = 400.000 (BUKAN qty dipesan 10 x 100.000).
-            ['quantity_ordered' => 10, 'quantity_received' => 4, 'unit_price' => 100000, 'received_at' => Carbon::parse('2026-10-14 09:00:00')],
-            // Dua item di hari yang sama dijumlahkan: 3 x 50.000 = 150.000.
-            ['quantity_ordered' => 3, 'quantity_received' => 3, 'unit_price' => 50000, 'received_at' => Carbon::parse('2026-10-14 15:00:00')],
-            // Curah pecahan: 2,5 kg x 20.000 = 50.000, di hari lain.
-            ['quantity_ordered' => 5, 'quantity_received' => 2.5, 'unit_price' => 20000, 'received_at' => Carbon::parse('2026-10-11 10:00:00')],
-        ]);
-
-        $seri = $this->seri('grafikBarangMasuk');
-
-        $this->assertSame(550000, $seri['14 Oct']);
-        $this->assertSame(50000, $seri['11 Oct']);
-        $this->assertSame(600000, array_sum($seri));
-    }
-
-    public function test_grafik_barang_masuk_membulatkan_nilai_pecahan_bukan_memotong(): void
-    {
-        // 1,5 x 333 = 499,5 -> round = 500 (dipotong akan 499).
-        $this->makePurchaseOrder(['status' => 'received'], [
-            ['quantity_ordered' => 2, 'quantity_received' => 1.5, 'unit_price' => 333, 'received_at' => Carbon::parse('2026-10-14 09:00:00')],
-        ]);
-
-        $this->assertSame(500, $this->seri('grafikBarangMasuk')['14 Oct']);
-    }
-
-    public function test_grafik_barang_masuk_mengabaikan_penerimaan_di_luar_jendela_dan_item_belum_diterima(): void
-    {
-        $this->makePurchaseOrder(['status' => 'ordered'], [
-            ['quantity_ordered' => 5, 'quantity_received' => 5, 'unit_price' => 10000, 'received_at' => Carbon::parse('2026-10-07 23:59:59')], // sebelum jendela
-            ['quantity_ordered' => 5, 'quantity_received' => 5, 'unit_price' => 20000, 'received_at' => Carbon::parse('2026-10-15 00:00:00')], // besok
-            ['quantity_ordered' => 5, 'quantity_received' => 0, 'unit_price' => 30000, 'received_at' => null],                                // belum diterima
-        ]);
-
-        $this->assertSame(0, array_sum($this->seri('grafikBarangMasuk')));
-
-        // Jendela 30 hari memasukkan yang 7 Okt.
-        $this->assertSame(50000, array_sum($this->seri('grafikBarangMasuk', ['days' => 30])));
-    }
-
-    public function test_grafik_barang_masuk_batas_awal_dan_akhir_jendela_inklusif(): void
-    {
-        $this->makePurchaseOrder(['status' => 'received'], [
-            ['quantity_ordered' => 1, 'quantity_received' => 1, 'unit_price' => 1000, 'received_at' => Carbon::parse('2026-10-08 00:00:00')],
-            ['quantity_ordered' => 1, 'quantity_received' => 1, 'unit_price' => 2000, 'received_at' => Carbon::parse('2026-10-14 23:59:59')],
-        ]);
-
-        $seri = $this->seri('grafikBarangMasuk');
-
-        $this->assertSame(1000, $seri['08 Oct']);
-        $this->assertSame(2000, $seri['14 Oct']);
-    }
-
-    /**
-     * Alasan grafik ini membaca PurchaseOrderItem, bukan StockMovement 'in':
-     * stok awal saat produk dibuat juga tercatat sebagai 'in', dan itu BUKAN
-     * barang masuk dari pembelian (akan membuat grafik melonjak palsu).
-     */
-    public function test_stok_awal_produk_baru_tidak_dihitung_sebagai_barang_masuk(): void
-    {
-        $gudang = User::factory()->gudang()->create();
-        $produk = $this->makeProduct();
-
-        StockMovement::record(
-            product: $produk,
-            type: 'in',
-            quantity: 500.0,
-            userId: $gudang->id,
-            note: 'Stok awal saat produk pertama kali dibuat',
-            unitCost: 1000,
-        );
-
-        $this->assertSame(500.0, $this->stockOf($produk), 'fixture: stok awal memang tercatat');
-        $this->assertSame(0, array_sum($this->seri('grafikBarangMasuk')));
-    }
-
-    // =====================================================================
-    // Produk terlaris
-    // =====================================================================
 
     public function test_top_5_diurutkan_berdasarkan_omzet_bukan_qty_dan_dibatasi_5(): void
     {
@@ -365,21 +243,20 @@ class DashboardKorektivitasTest extends TestCase
 
         // subtotal = harga x qty SETELAH diskon baris (kolom ini sudah bersih).
         $this->trx(0, '2026-10-14 09:00:00', [], [$this->baris('Kopi', 18000, 2, $produk->id)]);
-        $this->trx(0, '2026-10-13 09:00:00', [], [$this->baris('Kopi', 27000, 3, $produk->id)]);
+        $this->trx(0, '2026-10-14 15:00:00', [], [$this->baris('Kopi', 27000, 3, $produk->id)]);
 
         $this->assertSame([['Kopi', 45000]], $this->terlaris());
     }
 
-    public function test_produk_terlaris_hanya_transaksi_completed_dan_di_dalam_jendela(): void
+    public function test_produk_terlaris_hanya_transaksi_completed_dan_hanya_hari_ini(): void
     {
         $this->trx(0, '2026-10-14 09:00:00', [], [$this->baris('Aktif', 10000)]);
         $this->trx(0, '2026-10-14 09:00:00', ['status' => 'refunded'], [$this->baris('Refund', 99000)]);
         $this->trx(0, '2026-10-14 09:00:00', ['status' => 'cancelled'], [$this->baris('Batal', 88000)]);
-        $this->trx(0, '2026-10-07 23:59:59', [], [$this->baris('Lama', 77000)]);   // 1 detik sebelum jendela 7 hari
+        $this->trx(0, '2026-10-13 23:59:59', [], [$this->baris('Kemarin', 77000)]);   // 1 detik sebelum hari ini
         $this->trx(0, '2026-10-15 00:00:00', [], [$this->baris('Besok', 66000)]);
 
         $this->assertSame([['Aktif', 10000]], $this->terlaris());
-        $this->assertSame([['Lama', 77000], ['Aktif', 10000]], $this->terlaris(['days' => 30]));
     }
 
     /**
@@ -413,67 +290,6 @@ class DashboardKorektivitasTest extends TestCase
         $this->assertSame(100000, $kpi['omzet']);
         $laporan->assertViewHas('total_omzet', $kpi['omzet']);
         $laporan->assertViewHas('jumlah_transaksi', $kpi['jumlah_transaksi']);
-        $laporan->assertViewHas('rata_rata', $kpi['rata_rata']);
-    }
-
-    // =====================================================================
-    // Riwayat terbaru
-    // =====================================================================
-
-    public function test_riwayat_terbaru_maks_10_terbaru_dulu_hanya_completed_dan_tidak_ikut_toggle_periode(): void
-    {
-        // 12 transaksi completed berjarak 1 jam (id naik = waktu naik), termasuk yang sangat lama.
-        $ids = [];
-        foreach (range(1, 12) as $i) {
-            $ids[$i] = $this->trx(1000 * $i, Carbon::parse('2026-08-01 08:00:00')->addHours($i)->toDateTimeString())->id;
-        }
-        $this->trx(999999, '2026-10-14 11:00:00', ['status' => 'cancelled']); // terbaru tapi dibatalkan
-
-        $riwayat = $this->dash(['days' => 7])->assertOk()->viewData('riwayatTerbaru');
-
-        $this->assertCount(10, $riwayat);
-        $this->assertSame(
-            [$ids[12], $ids[11], $ids[10], $ids[9], $ids[8], $ids[7], $ids[6], $ids[5], $ids[4], $ids[3]],
-            $riwayat->pluck('id')->all()
-        );
-    }
-
-    public function test_riwayat_terbaru_menampilkan_nama_kasir_dan_total_di_halaman(): void
-    {
-        $kasir = User::factory()->kasir()->create(['name' => 'Siti Kasir']);
-        $this->trx(123000, '2026-10-14 10:00:00', ['user_id' => $kasir->id, 'invoice_number' => 'INV-TAMPIL-1']);
-
-        $this->dash()->assertOk()
-            ->assertSee('INV-TAMPIL-1')
-            ->assertSee('Siti Kasir')
-            ->assertSee('Rp 123.000');
-    }
-
-    // =====================================================================
-    // Stok menipis (daftar)
-    // =====================================================================
-
-    public function test_daftar_stok_menipis_maks_10_terurut_nama_dan_sisanya_dihitung_di_kpi(): void
-    {
-        // Dibuat TERBALIK (12 -> 1) supaya urutan id berlawanan dengan urutan nama.
-        foreach (range(12, 1) as $i) {
-            $this->makeProduct(['name' => sprintf('Item %02d', $i), 'stock' => 0, 'min_stock' => 5]);
-        }
-        // Nama dipilih terurut PALING AWAL (huruf 'A' < 'I') supaya kalau filternya hilang,
-        // keduanya langsung masuk 10 teratas — bukan kebetulan terpotong limit di ujung.
-        $this->makeProduct(['name' => 'A Nonaktif', 'stock' => 0, 'min_stock' => 5, 'is_active' => false]); // menipis tapi nonaktif
-        $this->makeProduct(['name' => 'A Aman', 'stock' => 100, 'min_stock' => 5]);                         // aktif tapi stok aman
-
-        $res = $this->dash()->assertOk();
-        $daftar = $res->viewData('stokMenipis');
-
-        $this->assertSame(12, $res->viewData('kpi')['stok_menipis_count']);
-        $this->assertCount(10, $daftar);
-        $this->assertSame('Item 01', $daftar->first()->name);
-        $this->assertSame('Item 10', $daftar->last()->name);
-        $this->assertNotContains('A Nonaktif', $daftar->pluck('name')->all());
-        $this->assertNotContains('A Aman', $daftar->pluck('name')->all());
-        $res->assertSee('+2 produk lainnya');
     }
 
     // =====================================================================
@@ -482,17 +298,13 @@ class DashboardKorektivitasTest extends TestCase
 
     public function test_halaman_dashboard_render_penuh_dengan_semua_widget_terisi_dan_format_rupiah(): void
     {
-        $this->makeProduct(['name' => 'Gula Menipis', 'stock' => 1, 'min_stock' => 5]);
+        $this->makeProduct(['name' => 'Gula Habis', 'stock' => 0, 'min_stock' => 5]);
         $this->trx(55000, '2026-10-14 10:00:00', [], [$this->baris('Beras 5kg', 55000)]);
-        $this->makePurchaseOrder(['status' => 'received'], [
-            ['quantity_ordered' => 2, 'quantity_received' => 2, 'unit_price' => 10000, 'received_at' => Carbon::parse('2026-10-14 09:00:00')],
-        ]);
 
         // assertOk juga membuktikan tidak ada lazy-loading terlarang (preventLazyLoading aktif di non-produksi).
         $this->dash()->assertOk()
             ->assertSee('Rp 55.000')
-            ->assertSee('Beras 5kg')
-            ->assertSee('Gula Menipis');
+            ->assertSee('Beras 5kg');
     }
 
     #[DataProvider('roleNonAdmin')]
