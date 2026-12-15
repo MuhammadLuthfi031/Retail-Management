@@ -5,7 +5,7 @@
                 {{ __('Manajemen User') }}
             </h2>
             <button type="button" data-modal-open="create-user"
-                    class="inline-flex items-center px-4 py-2 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 transition">
+                    class="inline-flex items-center px-4 py-2 bg-primary-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-primary-700 transition">
                 + Tambah User
             </button>
         </div>
@@ -21,12 +21,12 @@
                     <label class="block text-xs font-medium text-gray-500 mb-1">Cari</label>
                     <input type="text" name="search" value="{{ request('search') }}"
                            placeholder="Nama atau email..."
-                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                 </div>
 
                 <div class="min-w-[140px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Role</label>
-                    <select name="role" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="role" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         <option value="">Semua Role</option>
                         <option value="admin" @selected(request('role') === 'admin')>Admin</option>
                         <option value="kasir" @selected(request('role') === 'kasir')>Kasir</option>
@@ -36,7 +36,7 @@
 
                 <div class="min-w-[140px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Status</label>
-                    <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         <option value="">Semua</option>
                         <option value="active" @selected(request('status') === 'active')>Aktif</option>
                         <option value="inactive" @selected(request('status') === 'inactive')>Nonaktif</option>
@@ -67,11 +67,11 @@
                         <label class="block text-xs font-medium text-gray-500 mb-1">Cari</label>
                         <input type="text" name="search" value="{{ request('search') }}"
                                placeholder="Nama atau email..."
-                               class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                               class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-500 mb-1">Role</label>
-                        <select name="role" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                        <select name="role" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                             <option value="">Semua Role</option>
                             <option value="admin" @selected(request('role') === 'admin')>Admin</option>
                             <option value="kasir" @selected(request('role') === 'kasir')>Kasir</option>
@@ -80,14 +80,14 @@
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-500 mb-1">Status</label>
-                        <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                        <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                             <option value="">Semua</option>
                             <option value="active" @selected(request('status') === 'active')>Aktif</option>
                             <option value="inactive" @selected(request('status') === 'inactive')>Nonaktif</option>
                         </select>
                     </div>
                     <div class="flex gap-2">
-                        <button type="submit" class="flex-1 min-h-[44px] px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-semibold">
+                        <button type="submit" class="flex-1 min-h-[44px] px-4 bg-primary-600 hover:bg-primary-700 text-white rounded-md text-sm font-semibold">
                             Terapkan
                         </button>
                         @if (request()->anyFilled(['search', 'role', 'status']))
@@ -127,7 +127,7 @@
                                 <td class="px-4 py-3 text-center">
                                     <span @class([
                                         'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold',
-                                        'bg-indigo-100 text-indigo-700' => $user->role === 'admin',
+                                        'bg-primary-100 text-primary-700' => $user->role === 'admin',
                                         'bg-emerald-100 text-emerald-700' => $user->role === 'kasir',
                                         'bg-amber-100 text-amber-700' => $user->role === 'gudang',
                                     ])>
@@ -145,7 +145,7 @@
                                 </td>
                                 <td class="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                                     <button type="button" data-modal-open="edit-user-{{ $user->id }}"
-                                            class="text-indigo-600 hover:text-indigo-900 font-medium">Edit</button>
+                                            class="text-primary-600 hover:text-primary-900 font-medium">Edit</button>
                                     <button type="button" data-modal-open="reset-password-user-{{ $user->id }}"
                                             class="text-gray-600 hover:text-gray-900 font-medium">Reset Password</button>
 
@@ -192,7 +192,7 @@
                         <div class="flex items-center gap-1.5 mt-2">
                             <span @class([
                                 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold',
-                                'bg-indigo-100 text-indigo-700' => $user->role === 'admin',
+                                'bg-primary-100 text-primary-700' => $user->role === 'admin',
                                 'bg-emerald-100 text-emerald-700' => $user->role === 'kasir',
                                 'bg-amber-100 text-amber-700' => $user->role === 'gudang',
                             ])>
@@ -209,7 +209,7 @@
 
                         <div class="flex items-center gap-2 mt-3 pt-3 border-t border-dashed border-gray-200">
                             <button type="button" data-modal-open="edit-user-{{ $user->id }}"
-                                    class="flex-1 min-h-[44px] rounded-md text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100">
+                                    class="flex-1 min-h-[44px] rounded-md text-sm font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100">
                                 Edit
                             </button>
                             <button type="button" data-sheet-open="user-actions-{{ $user->id }}"

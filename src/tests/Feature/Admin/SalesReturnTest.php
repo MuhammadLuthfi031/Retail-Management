@@ -180,6 +180,106 @@ class SalesReturnTest extends TestCase
         $this->assertSame($this->admin->id, SalesReturn::firstOrFail()->user_id);
     }
 
+    public function test_menu_dan_halaman_retur_penjualan_kasir_hanya_menampilkan_retur_miliknya(): void
+    {
+        $kasir = User::factory()->kasir()->create();
+        $kasirLain = User::factory()->kasir()->create();
+
+        [$trxSendiri, $detailSendiri] = $this->transaksiRenceng();
+        $trxSendiri->forceFill(['user_id' => $kasir->id])->save();
+        $this->retur($trxSendiri, $this->line($detailSendiri, 1), [], $kasir)->assertOk();
+        $returnSendiri = SalesReturn::where('user_id', $kasir->id)->firstOrFail();
+
+        [$trxLain, $detailLain] = $this->transaksiRenceng();
+        $trxLain->forceFill(['user_id' => $kasirLain->id])->save();
+        $this->retur($trxLain, $this->line($detailLain, 1), [], $kasirLain)->assertOk();
+        $returnLain = SalesReturn::where('user_id', $kasirLain->id)->firstOrFail();
+
+        // Menu sidebar + sheet mobile kasir mengarah ke halaman retur milik sendiri.
+        $url = route('kasir.retur-penjualan.index');
+        $this->actingAs($kasir)->get(route('kasir.riwayat'))->assertOk()
+            ->assertSee('href="' . $url . '"', false);
+
+        $this->actingAs(User::factory()->gudang()->create())->get(route('gudang.produk.index'))->assertOk()
+            ->assertDontSee('href="' . $url . '"', false);
+
+        // Halaman hanya memuat retur kasir yang login, bukan retur kasir lain.
+        $this->actingAs($kasir)->get($url)->assertOk()
+            ->assertSee('Cari transaksi Anda sendiri')
+            ->assertSee($returnSendiri->return_number)
+            ->assertDontSee($returnLain->return_number);
+
+        // Pencarian juga dibatasi ke transaksi milik sendiri.
+        $this->actingAs($kasir)->get(route('kasir.retur-penjualan.index', ['cari' => $trxLain->invoice_number]))
+            ->assertOk()
+            ->assertSee('Tidak ada transaksi selesai dengan nomor invoice tersebut.');
+
+        // Detail retur sendiri boleh, detail retur kasir lain ditolak.
+        $this->actingAs($kasir)->get(route('kasir.retur-penjualan.show', $returnSendiri))->assertOk();
+        $this->actingAs($kasir)->get(route('kasir.retur-penjualan.show', $returnLain))->assertForbidden();
+    }
+
+    // ------------------------------------------- batas hari retur (hari yang sama)
+
+    public function test_retur_ditolak_bila_transaksi_bukan_hari_ini(): void
+    {
+        [$trx, $detail, $product] = $this->transaksiRenceng();
+
+        Carbon::setTestNow(Carbon::parse('2026-10-15 00:01:00'));
+
+        $this->retur($trx, $this->line($detail, 1))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'items' => 'Retur hanya bisa dilakukan pada hari yang sama dengan tanggal transaksi (14 Oct 2026).',
+            ]);
+
+        $this->assertNothingCreated();
+        $this->assertEquals(100, $this->stockOf($product));
+    }
+
+    public function test_form_retur_ditolak_bila_transaksi_bukan_hari_ini(): void
+    {
+        [$trx] = $this->transaksiRenceng();
+
+        Carbon::setTestNow(Carbon::parse('2026-10-15 00:01:00'));
+
+        $this->actingAs($this->admin)->getJson(route('kasir.riwayat.retur.form', $trx))
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Retur hanya bisa dilakukan pada hari yang sama dengan tanggal transaksi (14 Oct 2026).');
+    }
+
+    public function test_retur_masih_boleh_sampai_akhir_hari_yang_sama(): void
+    {
+        [$trx, $detail] = $this->transaksiRenceng();
+
+        Carbon::setTestNow(Carbon::parse('2026-10-14 23:59:59'));
+
+        $this->retur($trx, $this->line($detail, 1))->assertOk();
+    }
+
+    public function test_tombol_retur_disembunyikan_di_riwayat_untuk_transaksi_bukan_hari_ini(): void
+    {
+        [$trx] = $this->transaksiRenceng();
+        $trx->forceFill(['created_at' => '2026-10-13 10:00:00'])->save();
+
+        $this->actingAs($trx->user)->get(route('kasir.riwayat'))
+            ->assertOk()
+            ->assertDontSee('data-retur-open', false)
+            ->assertSee('Retur hanya di hari yang sama');
+    }
+
+    public function test_admin_melihat_keterangan_bukan_tombol_retur_untuk_transaksi_bukan_hari_ini(): void
+    {
+        [$trx] = $this->transaksiRenceng();
+        $trx->forceFill(['created_at' => '2026-10-13 10:00:00'])->save();
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.retur-penjualan.index', ['cari' => $trx->invoice_number]))
+            ->assertOk()
+            ->assertDontSee('data-retur-open', false)
+            ->assertSee('Retur hanya bisa di hari yang sama');
+    }
+
     // ------------------------------------------------------ retur sukses (inti)
 
     public function test_retur_penuh_layak_jual_mengembalikan_stok_dan_mencatat_semuanya(): void
@@ -643,7 +743,8 @@ class SalesReturnTest extends TestCase
         $this->retur($trx, $this->line($detail, 1));
         $this->retur($trx, $this->line($detail, 1));
         Carbon::setTestNow(Carbon::parse('2026-10-15 09:00:00'));
-        $this->retur($trx, $this->line($detail, 1));
+        [$trxBesok, $detailBesok] = $this->transaksiRenceng();
+        $this->retur($trxBesok, $this->line($detailBesok, 1));
 
         $this->assertSame(
             ['RTN-20261014-0001', 'RTN-20261014-0002', 'RTN-20261015-0001'],

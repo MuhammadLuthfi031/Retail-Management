@@ -35,6 +35,10 @@ class ReturController extends Controller
             return response()->json(['message' => 'Transaksi ini tidak berstatus selesai, tidak bisa diretur.'], 422);
         }
 
+        if (! $transaction->isReturnableOn(now())) {
+            return response()->json(['message' => SalesReturnService::sameDayMessage($transaction)], 422);
+        }
+
         $transaction->load('user:id,name');
         $states = $this->service->lineStates($transaction);
 

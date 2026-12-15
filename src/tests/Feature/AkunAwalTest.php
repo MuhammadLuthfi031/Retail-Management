@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Feature\Backup;
+namespace Tests\Feature;
 
 use App\Console\Commands\CreateAdminUser;
 use App\Models\User;

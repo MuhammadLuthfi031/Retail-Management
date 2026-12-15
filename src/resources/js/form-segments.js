@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const isActive = btn.getAttribute('data-segment-tab') === name;
             btn.classList.toggle('bg-white', isActive);
             btn.classList.toggle('shadow-sm', isActive);
-            btn.classList.toggle('text-indigo-600', isActive);
+            btn.classList.toggle('text-primary-600', isActive);
             btn.classList.toggle('text-gray-500', !isActive);
         });
 

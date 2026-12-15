@@ -69,7 +69,7 @@ function showBodyMessage(text, retryUrl) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.dataset.returRetry = retryUrl;
-        btn.className = 'mx-auto block min-h-[44px] px-5 rounded-md text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100';
+        btn.className = 'mx-auto block min-h-[44px] px-5 rounded-md text-sm font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100';
         btn.textContent = 'Coba lagi';
         body.appendChild(btn);
     }

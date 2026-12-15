@@ -14,11 +14,11 @@
                 <div class="flex-1 min-w-[180px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Cari</label>
                     <input type="text" name="search" value="{{ request('search') }}" placeholder="Nama atau SKU..."
-                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                 </div>
                 <div class="min-w-[160px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Kategori</label>
-                    <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         <option value="">Semua Kategori</option>
                         @foreach ($categories as $cat)
                             <option value="{{ $cat->id }}" @selected(request('category_id') == $cat->id)>{{ $cat->name }}</option>
@@ -27,7 +27,7 @@
                 </div>
                 <label class="flex items-center gap-2 text-sm text-gray-600 pb-2">
                     <input type="checkbox" name="low_stock" value="1" @checked(request('low_stock'))
-                           class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                           class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                     Stok menipis
                 </label>
                 <button type="submit" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-md text-sm font-medium text-gray-700">Filter</button>
@@ -119,7 +119,7 @@
                                     Riwayat
                                 </a>
                                 <button type="button" data-modal-open="stok-sesuaikan-{{ $product->id }}"
-                                        class="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-2 rounded-md">
+                                        class="text-xs font-semibold text-primary-700 bg-primary-50 px-2.5 py-2 rounded-md">
                                     Sesuaikan
                                 </button>
                             </div>
@@ -141,7 +141,7 @@
 
                         <div class="flex gap-1 border-b border-gray-200 mb-4">
                             <button type="button" data-stock-tab="keluar"
-                                    class="px-3 py-2 text-sm font-medium border-b-2 -mb-px border-indigo-600 text-indigo-600">
+                                    class="px-3 py-2 text-sm font-medium border-b-2 -mb-px border-primary-600 text-primary-600">
                                 Stok Keluar
                             </button>
                             <button type="button" data-stock-tab="opname"
@@ -166,7 +166,7 @@
                                 <div class="mt-3">
                                     <x-input-label value="Keterangan (wajib)" />
                                     <textarea name="note" rows="2" required
-                                              class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                              class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500"
                                               placeholder="Contoh: 2 pcs pecah saat penataan rak">{{ old('form_id') === 'stok-keluar-' . $product->id ? old('note') : '' }}</textarea>
                                 </div>
 
@@ -194,7 +194,7 @@
                                 <div class="mt-3">
                                     <x-input-label value="Keterangan (opsional)" />
                                     <textarea name="note" rows="2"
-                                              class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                              class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500"
                                               placeholder="Contoh: opname rutin akhir bulan">{{ old('form_id') === 'stok-opname-' . $product->id ? old('note') : '' }}</textarea>
                                 </div>
 

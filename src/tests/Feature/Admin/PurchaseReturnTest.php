@@ -724,6 +724,23 @@ class PurchaseReturnTest extends TestCase
         $this->assertSame('pending', $return->fresh()->status, 'Percobaan terlarang tidak boleh mengubah status');
     }
 
+    public function test_menu_retur_pembelian_tampil_di_sidebar_admin_saja(): void
+    {
+        $url = route('admin.retur-pembelian.index');
+
+        // Admin: tautan ada di sidebar desktop sekaligus sheet mobile, keduanya mengarah ke daftar retur.
+        $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk()
+            ->assertSee('href="' . $url . '"', false)
+            ->assertSee('Retur Pembelian');
+
+        // Kasir & Gudang: menu ini berisi data finansial, jadi tidak boleh tampil sama sekali.
+        foreach ([User::factory()->kasir()->create(), $this->gudang] as $user) {
+            $this->actingAs($user)->get(route($user->homeRouteName()))->assertOk()
+                ->assertDontSee('href="' . $url . '"', false)
+                ->assertDontSee('Retur Pembelian');
+        }
+    }
+
     public function test_tamu_ditolak(): void
     {
         [$po] = $this->poDiterima();

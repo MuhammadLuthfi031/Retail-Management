@@ -73,7 +73,7 @@
          md:contents di tiap panel di bawah), jadi form-segments.js tidak
          berpengaruh apa-apa di layar besar. -->
     <div class="md:hidden grid grid-cols-4 gap-1 bg-gray-100 p-1 rounded-lg mb-4">
-        <button type="button" data-segment-tab="info" class="px-2 py-2 rounded-md text-xs font-semibold bg-white text-indigo-600 shadow-sm">Info</button>
+        <button type="button" data-segment-tab="info" class="px-2 py-2 rounded-md text-xs font-semibold bg-white text-primary-600 shadow-sm">Info</button>
         <button type="button" data-segment-tab="satuan" class="px-2 py-2 rounded-md text-xs font-semibold text-gray-500">Satuan</button>
         <button type="button" data-segment-tab="stok" class="px-2 py-2 rounded-md text-xs font-semibold text-gray-500">Stok & Harga</button>
         <button type="button" data-segment-tab="lain" class="px-2 py-2 rounded-md text-xs font-semibold text-gray-500">Lainnya</button>
@@ -90,7 +90,7 @@
         <!-- Kategori -->
         <div>
             <x-input-label value="Kategori" />
-            <select name="category_id" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+            <select name="category_id" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                 <option value="">-- Pilih Kategori --</option>
                 @foreach ($categories as $cat)
                     <option value="{{ $cat->id }}" @selected(old('category_id', $product->category_id ?? null) == $cat->id)>{{ $cat->name }}</option>
@@ -132,14 +132,14 @@
         <div class="sm:col-span-2" data-unit-section>
             <div class="flex items-center justify-between mb-2">
                 <x-input-label value="Satuan Produk" />
-                <button type="button" data-unit-add="{{ $formId }}" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+                <button type="button" data-unit-add="{{ $formId }}" class="text-xs font-medium text-primary-600 hover:text-primary-800">
                     + Tambah Satuan
                 </button>
             </div>
 
             <x-barcode-scan-shared :form-id="$formId" />
 
-            <div class="mb-2 rounded-md bg-indigo-50 border border-indigo-100 px-3 py-2 text-xs text-indigo-700">
+            <div class="mb-2 rounded-md bg-primary-50 border border-primary-100 px-3 py-2 text-xs text-primary-700">
                 Susun dari yang <strong>terbesar di atas</strong> ke <strong>terkecil di bawah</strong>. Baris paling bawah
                 otomatis jadi <strong>Satuan Dasar</strong> (dipakai untuk tracking stok) — tidak perlu dipilih manual.
                 Isi kolom "Isi" dengan jumlah satuan di <strong>baris tepat di bawahnya</strong>, bukan langsung ke satuan
@@ -186,7 +186,7 @@
                 {{ \App\Support\Number::trim((float) $product->stock) }} {{ $product->baseUnit->unit_name ?? '' }}
             </div>
             <p class="mt-1 text-xs text-gray-400">
-                Perubahan stok dikelola di menu <a href="{{ route('gudang.stok.index') }}" class="text-indigo-600 hover:underline">Stok</a> / Pembelian.
+                Perubahan stok dikelola di menu <a href="{{ route('gudang.stok.index') }}" class="text-primary-600 hover:underline">Stok</a> / Pembelian.
             </p>
         </div>
 
@@ -210,7 +210,7 @@
             <input type="hidden" name="allow_fractional_sale" value="0">
             <input type="checkbox" name="allow_fractional_sale" value="1" data-fractional-checkbox="{{ $formId }}"
                    @checked(old('allow_fractional_sale', $product->allow_fractional_sale ?? false))
-                   class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                   class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
             Boleh dijual dengan kuantitas pecahan bebas (misal 0.35 kg)
         </label>
     </div>
@@ -236,7 +236,7 @@
                  "1" untuk name yang sama, dan PHP ambil nilai TERAKHIR = "1". --}}
             <input type="hidden" name="is_active" value="0">
             <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $product->is_active ?? true))
-                   class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                   class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
             Produk aktif (tampil di POS kasir)
         </label>
     </div>
@@ -245,7 +245,7 @@
     <div class="sm:col-span-2">
         <x-input-label value="Deskripsi (opsional)" />
         <textarea name="description" rows="2"
-                  class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">{{ old('description', $product->description ?? '') }}</textarea>
+                  class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">{{ old('description', $product->description ?? '') }}</textarea>
     </div>
         </div>
     </div>
@@ -258,7 +258,7 @@
     <div data-unit-row data-locked="0" class="rounded-lg border border-gray-200 bg-white p-3">
         <div class="flex items-start justify-between gap-2 mb-2">
             <input type="text" data-field="unit_name" placeholder="contoh: renceng" required
-                   class="min-w-0 flex-1 rounded-md border-gray-300 text-sm font-semibold focus:border-indigo-500 focus:ring-indigo-500">
+                   class="min-w-0 flex-1 rounded-md border-gray-300 text-sm font-semibold focus:border-primary-500 focus:ring-primary-500">
             <button type="button" data-unit-remove
                     class="flex-none w-7 h-7 rounded-full bg-red-50 text-red-600 text-sm font-bold leading-none hover:bg-red-100">
                 &times;
@@ -266,11 +266,11 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
-            <span class="hidden inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[11px] font-semibold" data-base-label>
+            <span class="hidden inline-flex items-center px-2 py-0.5 rounded-md bg-primary-100 text-primary-700 text-[11px] font-semibold" data-base-label>
                 Satuan Dasar
             </span>
             <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-500">
-                <input type="radio" data-field="is_purchase_unit" class="text-indigo-600 focus:ring-indigo-500">
+                <input type="radio" data-field="is_purchase_unit" class="text-primary-600 focus:ring-primary-500">
                 Beli Default
             </label>
         </div>
@@ -279,20 +279,20 @@
             <div>
                 <label class="block text-[10.5px] font-medium text-gray-400 mb-0.5">Isi (&rarr; bawahnya)</label>
                 <input type="number" step="0.001" min="0.001" data-field="relative_qty" required
-                       class="w-full rounded-md border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="qty">
+                       class="w-full rounded-md border-gray-300 text-sm focus:border-primary-500 focus:ring-primary-500" placeholder="qty">
                 <span class="block text-[11px] text-gray-400 mt-0.5" data-conversion-hint></span>
             </div>
             <div>
                 <label class="block text-[10.5px] font-medium text-gray-400 mb-0.5">Harga Jual</label>
                 <input type="number" min="0" data-field="selling_price" placeholder="opsional"
-                       class="w-full rounded-md border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                       class="w-full rounded-md border-gray-300 text-sm focus:border-primary-500 focus:ring-primary-500">
             </div>
         </div>
 
         <div>
             <label class="block text-[10.5px] font-medium text-gray-400 mb-0.5">Barcode</label>
             <input type="text" data-field="barcode" data-barcode-row-target placeholder="opsional"
-                   class="w-full rounded-md border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                   class="w-full rounded-md border-gray-300 text-sm focus:border-primary-500 focus:ring-primary-500">
         </div>
     </div>
 </template>

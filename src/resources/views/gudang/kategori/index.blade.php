@@ -5,7 +5,7 @@
                 {{ __('Kategori Produk') }}
             </h2>
             <button type="button" data-modal-open="create-category"
-                    class="inline-flex items-center px-4 py-2 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition">
+                    class="inline-flex items-center px-4 py-2 bg-primary-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 transition">
                 + Tambah Kategori
             </button>
         </div>
@@ -19,7 +19,7 @@
             <form method="GET" class="mb-4">
                 <input type="text" name="search" value="{{ request('search') }}"
                        placeholder="Cari kategori..."
-                       class="w-full sm:w-72 rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm">
+                       class="w-full sm:w-72 rounded-md border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm">
             </form>
 
             <!-- ====== Desktop/tablet: tabel (≥768px) ====== -->
@@ -45,7 +45,7 @@
                                 </td>
                                 <td class="px-6 py-4 text-right space-x-2">
                                     <button type="button" data-modal-open="edit-category-{{ $category->id }}"
-                                            class="text-indigo-600 hover:text-indigo-900 font-medium">
+                                            class="text-primary-600 hover:text-primary-900 font-medium">
                                         Edit
                                     </button>
                                     <button type="button" data-modal-open="delete-category-{{ $category->id }}"
@@ -81,7 +81,7 @@
 
                         <div class="flex items-center gap-2 mt-3 pt-3 border-t border-dashed border-gray-200">
                             <button type="button" data-modal-open="edit-category-{{ $category->id }}"
-                                    class="flex-1 min-h-[44px] rounded-md text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100">
+                                    class="flex-1 min-h-[44px] rounded-md text-sm font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100">
                                 Edit
                             </button>
                             <button type="button" data-sheet-open="category-actions-{{ $category->id }}"
@@ -116,7 +116,7 @@
                         <div class="mb-4">
                             <x-input-label value="Deskripsi (opsional)" />
                             <textarea name="description" rows="3"
-                                      class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm">{{ $category->description }}</textarea>
+                                      class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm">{{ $category->description }}</textarea>
                         </div>
 
                         <div class="flex justify-end gap-2">
@@ -188,7 +188,7 @@
             <div class="mb-4">
                 <x-input-label value="Deskripsi (opsional)" />
                 <textarea name="description" rows="3"
-                          class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm"
+                          class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm"
                           placeholder="Keterangan singkat kategori ini"></textarea>
             </div>
 

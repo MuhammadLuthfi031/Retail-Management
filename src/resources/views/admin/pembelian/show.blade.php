@@ -24,7 +24,7 @@
     <x-slot name="header">
         <div class="flex items-center justify-between">
             <div>
-                <a href="{{ route('admin.pembelian.index') }}" class="text-xs text-indigo-600 hover:underline">&larr; Kembali ke daftar PO</a>
+                <a href="{{ route('admin.pembelian.index') }}" class="text-xs text-primary-600 hover:underline">&larr; Kembali ke daftar PO</a>
                 <h2 class="font-semibold text-xl text-gray-800 leading-tight mt-1">{{ $po->po_number }}</h2>
             </div>
             <span class="inline-flex px-3 py-1 rounded-full text-xs font-medium {{ $statusColor[$po->status] }}">
@@ -126,7 +126,7 @@
                                         {{ $payment->uploadedBy->name ?? '—' }} &middot; {{ $payment->created_at->format('d M Y H:i') }}
                                     </div>
                                 </div>
-                                <a href="{{ Storage::url($payment->proof_path) }}" target="_blank" rel="noopener" class="text-indigo-600 hover:underline text-xs font-medium shrink-0">
+                                <a href="{{ Storage::url($payment->proof_path) }}" target="_blank" rel="noopener" class="text-primary-600 hover:underline text-xs font-medium shrink-0">
                                     Lihat Bukti
                                 </a>
                             </li>
@@ -145,7 +145,7 @@
                                 <div class="text-xs text-gray-400">
                                     {{ $receipt->receivedBy->name ?? '—' }} &middot; {{ $receipt->created_at->format('d M Y H:i') }}
                                 </div>
-                                <a href="{{ Storage::url($receipt->proof_path) }}" target="_blank" rel="noopener" class="text-indigo-600 hover:underline text-xs font-medium shrink-0">
+                                <a href="{{ Storage::url($receipt->proof_path) }}" target="_blank" rel="noopener" class="text-primary-600 hover:underline text-xs font-medium shrink-0">
                                     Lihat Bukti
                                 </a>
                             </li>
@@ -300,7 +300,7 @@
 
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Status Baru</label>
-                    <select name="payment_status" required class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="payment_status" required class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         <option value="" disabled selected>Pilih status baru...</option>
                         @foreach ($paymentLabel as $key => $label)
                             @continue(\App\Models\PurchaseOrder::PAYMENT_STATUS_RANK[$key] <= \App\Models\PurchaseOrder::PAYMENT_STATUS_RANK[$po->payment_status])
@@ -315,7 +315,7 @@
                 <div class="mb-2">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Bukti Pembayaran</label>
                     <input type="file" name="proof" required accept="image/jpeg,image/png,image/webp"
-                           class="w-full text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                           class="w-full text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
                     <p class="text-xs text-gray-400 mt-1">Format JPG/PNG/WEBP, maksimal 2MB. Wajib diisi.</p>
                     @error('proof')
                         <p class="text-xs text-red-600 mt-1">{{ $message }}</p>

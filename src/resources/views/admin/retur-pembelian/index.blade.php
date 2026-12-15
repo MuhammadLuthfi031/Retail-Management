@@ -5,8 +5,8 @@
     ];
     $settlementLabel = ['refund' => 'Refund', 'credit' => 'Potong tagihan', 'replacement' => 'Barang pengganti'];
     $tabs = ['menunggu' => 'Menunggu penyelesaian', 'selesai' => 'Selesai', 'semua' => 'Semua'];
-    $chipOn = 'bg-indigo-600 border-indigo-600 text-white';
-    $chipOff = 'bg-white border-gray-300 text-gray-600 hover:border-indigo-400';
+    $chipOn = 'bg-primary-600 border-primary-600 text-white';
+    $chipOff = 'bg-white border-gray-300 text-gray-600 hover:border-primary-400';
 @endphp
 
 <x-app-layout>
@@ -39,7 +39,7 @@
                 <form method="GET" class="flex gap-2">
                     <input type="hidden" name="tab" value="{{ $tab }}">
                     <input type="text" name="cari" value="{{ $cari }}" maxlength="50" placeholder="No. retur / No. PO"
-                           class="rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                           class="rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                     <button type="submit" class="min-h-[40px] px-4 bg-gray-100 hover:bg-gray-200 rounded-md text-sm font-medium text-gray-700">Cari</button>
                 </form>
             </div>
@@ -73,7 +73,7 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 text-right">
-                                    <a href="{{ route('admin.retur-pembelian.show', $r) }}" class="text-indigo-600 hover:text-indigo-900 font-medium">Detail</a>
+                                    <a href="{{ route('admin.retur-pembelian.show', $r) }}" class="text-primary-600 hover:text-primary-900 font-medium">Detail</a>
                                 </td>
                             </tr>
                         @empty

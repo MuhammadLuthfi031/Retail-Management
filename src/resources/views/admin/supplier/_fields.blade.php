@@ -27,13 +27,13 @@
     <div class="sm:col-span-2">
         <x-input-label value="Alamat (opsional)" />
         <textarea name="address" rows="2"
-                  class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">{{ $val('address') }}</textarea>
+                  class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">{{ $val('address') }}</textarea>
     </div>
 
     <div class="sm:col-span-2">
         <x-input-label value="Catatan (opsional)" />
         <textarea name="note" rows="2"
-                  class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                  class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500"
                   placeholder="Misal: termin pembayaran, jadwal kirim rutin, dll">{{ $val('note') }}</textarea>
     </div>
 
@@ -43,7 +43,7 @@
                 <input type="hidden" name="is_active" value="0">
                 <input type="checkbox" name="is_active" value="1"
                        @checked(old('is_active', $supplier->is_active ?? true))
-                       class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                       class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                 Supplier aktif (tampil sebagai pilihan saat buat PO baru)
             </label>
         </div>

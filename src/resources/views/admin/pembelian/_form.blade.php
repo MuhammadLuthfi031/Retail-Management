@@ -34,7 +34,7 @@
 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
     <div>
         <x-input-label value="Supplier" />
-        <select name="supplier_id" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+        <select name="supplier_id" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
             <option value="">-- Pilih Supplier --</option>
             @foreach ($suppliers as $s)
                 <option value="{{ $s->id }}" @selected(old('supplier_id', $po->supplier_id ?? null) == $s->id)>{{ $s->name }}</option>
@@ -54,7 +54,7 @@
 <div data-item-section class="mb-4">
     <div class="flex items-center justify-between mb-2">
         <x-input-label value="Item Pembelian" />
-        <button type="button" data-item-add="{{ $formId }}" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+        <button type="button" data-item-add="{{ $formId }}" class="text-xs font-medium text-primary-600 hover:text-primary-800">
             + Tambah Item
         </button>
     </div>
@@ -97,7 +97,7 @@
 <div>
     <x-input-label value="Catatan (opsional)" />
     <textarea name="note" rows="2"
-              class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">{{ old('note', $po->note ?? '') }}</textarea>
+              class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">{{ old('note', $po->note ?? '') }}</textarea>
 </div>
 
 <!-- Template baris item baru -->

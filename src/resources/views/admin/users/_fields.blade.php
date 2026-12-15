@@ -21,7 +21,7 @@
 
     <div class="sm:col-span-2">
         <x-input-label value="Role" />
-        <select name="role" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+        <select name="role" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500" required>
             <option value="" disabled @selected($val('role') === '')>Pilih role...</option>
             <option value="admin" @selected($val('role') === 'admin')>Admin</option>
             <option value="kasir" @selected($val('role') === 'kasir')>Kasir</option>

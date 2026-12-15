@@ -18,7 +18,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div>
-            <a href="{{ route('admin.retur-penjualan.index', ['cari' => $transaction->invoice_number]) }}" class="text-xs text-indigo-600 hover:underline">&larr; Kembali</a>
+            <a href="{{ route('admin.retur-penjualan.index', ['cari' => $transaction->invoice_number]) }}" class="text-xs text-primary-600 hover:underline">&larr; Kembali</a>
             <h2 class="font-semibold text-xl text-gray-800 leading-tight mt-1">Retur — {{ $transaction->invoice_number }}</h2>
         </div>
     </x-slot>
@@ -79,12 +79,12 @@
                                                    step="{{ $fractional ? '0.001' : '1' }}"
                                                    name="items[{{ $id }}][qty]" x-model="qty[{{ $id }}]"
                                                    value="{{ old("items.$id.qty") }}" placeholder="0"
-                                                   class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                                   class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                                         </div>
                                         <div>
                                             <label class="block text-xs font-medium text-gray-500 mb-1">Kondisi barang</label>
                                             <select name="items[{{ $id }}][condition]"
-                                                    class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                                    class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                                                 <option value="resellable" @selected(old("items.$id.condition", 'resellable') === 'resellable')>Layak jual (masuk stok)</option>
                                                 <option value="damaged" @selected(old("items.$id.condition") === 'damaged')>Rusak (tidak masuk stok)</option>
                                             </select>
@@ -100,7 +100,7 @@
                             <div>
                                 <label class="block text-xs font-medium text-gray-500 mb-1">Uang dikembalikan lewat</label>
                                 <select name="refund_method" required
-                                        class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                        class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                                     @foreach ($paymentLabel as $val => $label)
                                         <option value="{{ $val }}" @selected(old('refund_method', $transaction->payment_method) === $val)>{{ $label }}</option>
                                     @endforeach
@@ -110,7 +110,7 @@
                                 <label class="block text-xs font-medium text-gray-500 mb-1">Alasan retur</label>
                                 <input type="text" name="reason" value="{{ old('reason') }}" maxlength="255" required
                                        placeholder="mis. kemasan rusak, salah beli"
-                                       class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                       class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                             </div>
                         </div>
                     </div>

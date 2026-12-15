@@ -1,6 +1,8 @@
 @php
     use App\Support\Number;
 
+    $indexRoute = $indexRoute ?? 'admin.retur-penjualan.index';
+
     $paymentLabel = ['cash' => 'Cash', 'debit' => 'Debit', 'qris' => 'QRIS', 'transfer' => 'Transfer'];
     $conditionLabel = ['resellable' => ['Layak jual (masuk stok)', 'bg-emerald-100 text-emerald-700'], 'damaged' => ['Rusak (tidak masuk stok)', 'bg-red-100 text-red-700']];
 @endphp
@@ -8,7 +10,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div>
-            <a href="{{ route('admin.retur-penjualan.index') }}" class="text-xs text-indigo-600 hover:underline">&larr; Kembali ke daftar retur</a>
+            <a href="{{ route($indexRoute) }}" class="text-xs text-primary-600 hover:underline">&larr; Kembali ke daftar retur</a>
             <h2 class="font-semibold text-xl text-gray-800 leading-tight mt-1">Retur {{ $return->return_number }}</h2>
         </div>
     </x-slot>
@@ -20,7 +22,7 @@
             <div class="bg-white shadow-sm sm:rounded-lg p-4 text-sm grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div><div class="text-xs text-gray-400">Tanggal retur</div>{{ $return->created_at->format('d M Y, H:i') }}</div>
                 <div><div class="text-xs text-gray-400">Invoice asal</div>
-                    <a href="{{ route('kasir.riwayat.struk', $return->transaction) }}" target="_blank" class="text-indigo-600 hover:underline">{{ $return->transaction->invoice_number }}</a>
+                    <a href="{{ route('kasir.riwayat.struk', $return->transaction) }}" target="_blank" class="text-primary-600 hover:underline">{{ $return->transaction->invoice_number }}</a>
                 </div>
                 <div><div class="text-xs text-gray-400">Diproses oleh</div>{{ $return->user->name }}</div>
                 <div><div class="text-xs text-gray-400">Dikembalikan lewat</div>{{ $paymentLabel[$return->refund_method] ?? $return->refund_method }}</div>

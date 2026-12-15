@@ -15,7 +15,7 @@
     <x-slot name="header">
         <div class="flex items-center justify-between gap-3">
             <div>
-                <a href="{{ route('admin.retur-pembelian.index') }}" class="text-xs text-indigo-600 hover:underline">&larr; Kembali ke daftar retur</a>
+                <a href="{{ route('admin.retur-pembelian.index') }}" class="text-xs text-primary-600 hover:underline">&larr; Kembali ke daftar retur</a>
                 <h2 class="font-semibold text-xl text-gray-800 leading-tight mt-1">Retur {{ $return->return_number }}</h2>
             </div>
             <span class="inline-flex px-3 py-1 rounded-full text-xs font-medium {{ $headerBadge[1] }}">{{ $headerBadge[0] }}</span>
@@ -29,7 +29,7 @@
             <div class="bg-white shadow-sm sm:rounded-lg p-4 text-sm grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div><div class="text-xs text-gray-400">Tanggal retur</div>{{ $return->created_at->format('d M Y, H:i') }}</div>
                 <div><div class="text-xs text-gray-400">PO asal</div>
-                    <a href="{{ route('admin.pembelian.show', $return->purchaseOrder) }}" class="text-indigo-600 hover:underline">{{ $return->purchaseOrder->po_number }}</a>
+                    <a href="{{ route('admin.pembelian.show', $return->purchaseOrder) }}" class="text-primary-600 hover:underline">{{ $return->purchaseOrder->po_number }}</a>
                 </div>
                 <div><div class="text-xs text-gray-400">Supplier</div>{{ $return->purchaseOrder->supplier->name ?? '—' }}</div>
                 <div><div class="text-xs text-gray-400">Dibuat oleh</div>{{ $return->user->name }}</div>
@@ -86,7 +86,7 @@
                         <div>
                             <label class="block text-xs font-medium text-gray-500 mb-1">Jenis penyelesaian</label>
                             <select name="settlement_type" required
-                                    class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                    class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                                 <option value="" disabled @selected(! old('settlement_type'))>Pilih jenis...</option>
                                 <option value="refund" @selected(old('settlement_type') === 'refund')>Refund — uang dikembalikan supplier</option>
                                 <option value="credit" @selected(old('settlement_type') === 'credit')>Potong tagihan — mengurangi hutang ke supplier</option>
@@ -96,7 +96,7 @@
                             <label class="block text-xs font-medium text-gray-500 mb-1">Catatan (opsional)</label>
                             <input type="text" name="settlement_note" value="{{ old('settlement_note') }}" maxlength="255"
                                    placeholder="mis. transfer 12 Okt, nota kredit no. 123"
-                                   class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                   class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         </div>
                     </div>
                     <div class="flex justify-end">
@@ -175,7 +175,7 @@
                                     </ul>
                                 </div>
                                 @if ($receipt->proof_path)
-                                    <a href="{{ Storage::url($receipt->proof_path) }}" target="_blank" rel="noopener" class="text-indigo-600 hover:underline text-xs font-medium shrink-0">Lihat Bukti</a>
+                                    <a href="{{ Storage::url($receipt->proof_path) }}" target="_blank" rel="noopener" class="text-primary-600 hover:underline text-xs font-medium shrink-0">Lihat Bukti</a>
                                 @endif
                             </li>
                         @endforeach

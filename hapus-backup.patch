@@ -1,0 +1,4592 @@
+diff --git a/.env.docker.example b/.env.docker.example
+index cdef114..558fb17 100644
+--- a/.env.docker.example
++++ b/.env.docker.example
+@@ -28,9 +28,3 @@ DB_ROOT_PASSWORD=
+ 
+ # Port MySQL di komputer server (terikat 127.0.0.1, tidak terbuka ke jaringan).
+ DB_PORT_HOST=3306
+-
+-# Lokasi backup di komputer server. Default: folder "backups" di samping docker-compose.yml.
+-# Untuk salinan di luar komputer toko, arahkan ke disk eksternal / folder jaringan, mis:
+-#   BACKUP_HOST_PATH=E:/BackupToko
+-# Di Linux, folder harus sudah ada dan dimiliki UID di atas (mkdir backups).
+-# BACKUP_HOST_PATH=./backups
+diff --git a/docker-compose.yml b/docker-compose.yml
+index b298cc5..90f2f71 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -1,6 +1,4 @@
+-# Dasar bersama untuk container Laravel (web `app` dan penjadwal `scheduler`):
+-# image, volume, dan environment HARUS sama persis supaya penjadwal melihat database
+-# dan folder backup yang sama dengan aplikasi.
++# Dasar container Laravel (`app`).
+ x-laravel: &laravel
+   build:
+     context: .
+@@ -13,10 +11,6 @@ x-laravel: &laravel
+   working_dir: /var/www
+   volumes:
+     - ./src:/var/www
+-    # Folder backup DI LUAR volume database (toko-db-data): `docker compose down -v`
+-    # tidak ikut menghapus backup. Arahkan BACKUP_HOST_PATH ke disk eksternal / folder
+-    # jaringan untuk salinan di luar komputer toko (lihat .env.docker.example).
+-    - ${BACKUP_HOST_PATH:-./backups}:/backups
+   environment:
+     DB_CONNECTION: mysql
+     DB_HOST: db
+@@ -25,7 +19,6 @@ x-laravel: &laravel
+     DB_USERNAME: ${DB_USERNAME:-toko_user}
+     # TANPA nilai bawaan (QA-010): password wajib diisi sendiri di file .env.
+     DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD belum diisi di file .env - lihat .env.docker.example}
+-    BACKUP_PATH: /backups
+   depends_on:
+     db:
+       condition: service_healthy
+@@ -38,14 +31,6 @@ services:
+     <<: *laravel
+     container_name: toko_app
+ 
+-  # === Penjadwal (backup otomatis harian + tombol "Backup Sekarang") ===
+-  # Tanpa container ini TIDAK ADA backup otomatis. Admin diperingatkan di dashboard
+-  # bila penjadwal berhenti.
+-  scheduler:
+-    <<: *laravel
+-    container_name: toko_scheduler
+-    command: php artisan schedule:work
+-
+   # === Web server ===
+   webserver:
+     image: nginx:1.27-alpine
+diff --git a/src/app/Console/Commands/BackupList.php b/src/app/Console/Commands/BackupList.php
+deleted file mode 100644
+index 7d941d6..0000000
+--- a/src/app/Console/Commands/BackupList.php
++++ /dev/null
+@@ -1,49 +0,0 @@
+-<?php
+-
+-namespace App\Console\Commands;
+-
+-use App\Services\Backup\BackupService;
+-use Illuminate\Console\Command;
+-use Illuminate\Support\Number;
+-
+-class BackupList extends Command
+-{
+-    protected $signature = 'backup:list';
+-
+-    protected $description = 'Tampilkan daftar backup yang tersedia dan status backup terakhir';
+-
+-    public function handle(BackupService $backups): int
+-    {
+-        $items = $backups->list();
+-        $status = $backups->status();
+-
+-        if ($items === []) {
+-            $this->warn('Belum ada backup. Jalankan: php artisan backup:run');
+-        } else {
+-            $this->table(
+-                ['Nama file', 'Jenis', 'Dibuat (WIB)', 'Ukuran'],
+-                array_map(fn ($i) => [
+-                    $i['name'],
+-                    $i['label'],
+-                    $i['created_at']->format('d-m-Y H:i'),
+-                    Number::fileSize($i['size'], 1),
+-                ], $items)
+-            );
+-        }
+-
+-        $last = $status['last_success_at'];
+-        $this->line('Backup sukses terakhir : '.($last ? $last->format('d-m-Y H:i') : 'belum ada'));
+-
+-        if ($status['stale']) {
+-            $this->warn('PERINGATAN: backup terakhir sudah terlalu lama atau belum ada.');
+-        }
+-        if ($status['last_error']) {
+-            $this->warn('Kegagalan terakhir      : '.$status['last_error']);
+-        }
+-        if ($status['free_bytes'] !== null) {
+-            $this->line('Ruang disk tersisa     : '.Number::fileSize($status['free_bytes'], 1));
+-        }
+-
+-        return self::SUCCESS;
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/app/Console/Commands/BackupRestore.php b/src/app/Console/Commands/BackupRestore.php
+deleted file mode 100644
+index 8463f5a..0000000
+--- a/src/app/Console/Commands/BackupRestore.php
++++ /dev/null
+@@ -1,100 +0,0 @@
+-<?php
+-
+-namespace App\Console\Commands;
+-
+-use App\Services\Backup\BackupException;
+-use App\Services\Backup\BackupService;
+-use Carbon\Carbon;
+-use Illuminate\Console\Command;
+-
+-class BackupRestore extends Command
+-{
+-    protected $signature = 'backup:restore
+-        {file : Nama file backup (mis. backup-20261010-230000-auto.zip) atau path lengkap ke file .zip}
+-        {--force : Lewati konfirmasi (berbahaya; untuk skrip)}';
+-
+-    protected $description = 'PULIHKAN database & file dari backup. DESTRUKTIF: seluruh data sekarang diganti.';
+-
+-    public function handle(BackupService $backups): int
+-    {
+-        $path = $this->resolvePath($backups, (string) $this->argument('file'));
+-        if ($path === null) {
+-            $this->error('File backup tidak ditemukan. Lihat daftar dengan: php artisan backup:list');
+-
+-            return self::FAILURE;
+-        }
+-
+-        try {
+-            $manifest = $backups->verifyArchive($path);
+-        } catch (BackupException $e) {
+-            $this->error($e->getMessage());
+-
+-            return self::FAILURE;
+-        }
+-
+-        $createdAt = Carbon::parse($manifest['created_at'])->setTimezone(config('backup.timezone'));
+-        $this->newLine();
+-        $this->line('Backup yang akan dipulihkan:');
+-        $this->line('  Dibuat        : '.$createdAt->format('d-m-Y H:i'));
+-        $this->line('  Jenis         : '.($manifest['label'] ?? '-'));
+-        $this->line('  Database      : '.($manifest['database']['name'] ?? '-'));
+-        $this->line('  File unggahan : '.($manifest['storage']['files'] ?? 0));
+-        $this->newLine();
+-        $this->warn('SEMUA data di database SEKARANG akan DIGANTI dengan isi backup ini.');
+-        $this->warn('Transaksi yang terjadi SETELAH '.$createdAt->format('d-m-Y H:i').' akan HILANG dari sistem.');
+-        $this->line('Sebelum menimpa, sistem otomatis membuat backup pengaman dari kondisi sekarang.');
+-        $this->newLine();
+-
+-        if (! $this->option('force')) {
+-            if (! $this->input->isInteractive()) {
+-                $this->error('Mode non-interaktif membutuhkan opsi --force.');
+-
+-                return self::FAILURE;
+-            }
+-
+-            if ($this->ask('Ketik PULIHKAN (huruf besar) untuk melanjutkan') !== 'PULIHKAN') {
+-                $this->info('Dibatalkan. Tidak ada yang diubah.');
+-
+-                return self::FAILURE;
+-            }
+-        }
+-
+-        // Selama database diganti, web tidak boleh melayani transaksi. Hanya dilepas bila kita yang menyalakannya.
+-        $weTookItDown = ! $this->laravel->isDownForMaintenance();
+-        if ($weTookItDown) {
+-            $this->callSilent('down');
+-        }
+-
+-        try {
+-            $result = $backups->restore($path);
+-        } catch (BackupException $e) {
+-            $this->error('Restore GAGAL: '.$e->getMessage());
+-
+-            return self::FAILURE;
+-        } finally {
+-            if ($weTookItDown) {
+-                $this->callSilent('up');
+-            }
+-        }
+-
+-        $this->info('Restore berhasil.');
+-        $this->line("  File unggahan dipulihkan : {$result['files_restored']}");
+-        $this->line("  Backup pengaman          : {$result['safety_backup']}");
+-        $this->line('Pengguna perlu login ulang bila sesi mereka tidak ada di backup.');
+-
+-        return self::SUCCESS;
+-    }
+-
+-    private function resolvePath(BackupService $backups, string $file): ?string
+-    {
+-        if ($byName = $backups->find($file)) {
+-            return $byName;
+-        }
+-
+-        if (is_file($file) && strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'zip') {
+-            return (string) realpath($file);
+-        }
+-
+-        return null;
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/app/Console/Commands/BackupRun.php b/src/app/Console/Commands/BackupRun.php
+deleted file mode 100644
+index cfb2a24..0000000
+--- a/src/app/Console/Commands/BackupRun.php
++++ /dev/null
+@@ -1,41 +0,0 @@
+-<?php
+-
+-namespace App\Console\Commands;
+-
+-use App\Services\Backup\BackupException;
+-use App\Services\Backup\BackupService;
+-use Illuminate\Console\Command;
+-use Illuminate\Support\Number;
+-
+-class BackupRun extends Command
+-{
+-    protected $signature = 'backup:run {--manual : Tandai sebagai backup manual (default: otomatis)}';
+-
+-    protected $description = 'Buat backup lengkap: database + file unggahan + arsip Excel';
+-
+-    public function handle(BackupService $backups): int
+-    {
+-        try {
+-            $info = $backups->create($this->option('manual') ? 'manual' : 'auto');
+-        } catch (BackupException $e) {
+-            $this->error('Backup GAGAL: '.$e->getMessage());
+-
+-            return self::FAILURE;
+-        }
+-
+-        $this->info("Backup berhasil: {$info['name']}");
+-        $this->line('  Ukuran        : '.Number::fileSize($info['size'], 1));
+-        $this->line('  Tabel         : '.($info['tables'] ?? '-'));
+-        $this->line('  File unggahan : '.$info['storage_files']);
+-
+-        foreach ($info['warnings'] as $warning) {
+-            $this->warn("  Peringatan: {$warning}");
+-        }
+-
+-        if ($info['pruned'] !== []) {
+-            $this->line('  Backup lama dihapus (melewati masa retensi): '.implode(', ', $info['pruned']));
+-        }
+-
+-        return self::SUCCESS;
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/app/Console/Commands/BackupTick.php b/src/app/Console/Commands/BackupTick.php
+deleted file mode 100644
+index 6de8615..0000000
+--- a/src/app/Console/Commands/BackupTick.php
++++ /dev/null
+@@ -1,50 +0,0 @@
+-<?php
+-
+-namespace App\Console\Commands;
+-
+-use App\Services\Backup\BackupException;
+-use App\Services\Backup\BackupService;
+-use Illuminate\Console\Command;
+-
+-/**
+- * Dijalankan penjadwal TIAP MENIT. Dua tugas:
+- *  1. Mencatat "detak" — bukti penjadwal hidup (UI memperingatkan Admin bila detak berhenti).
+- *  2. Memproses permintaan "Backup Sekarang" dari halaman Admin. Dump tidak dijalankan di
+- *     request web (rawan kena batas waktu Nginx/PHP), jadi UI hanya menaruh penanda.
+- */
+-class BackupTick extends Command
+-{
+-    protected $signature = 'backup:tick';
+-
+-    protected $description = 'Catat detak penjadwal & proses permintaan backup manual dari UI (dipanggil tiap menit)';
+-
+-    public function handle(BackupService $backups): int
+-    {
+-        try {
+-            $backups->recordHeartbeat();
+-        } catch (BackupException $e) {
+-            $this->error('Folder backup bermasalah: '.$e->getMessage());
+-
+-            return self::FAILURE;
+-        }
+-
+-        if ($backups->consumeRequest() === null) {
+-            return self::SUCCESS;
+-        }
+-
+-        $this->info('Memproses permintaan backup manual...');
+-
+-        try {
+-            $info = $backups->create('manual');
+-        } catch (BackupException $e) {
+-            // Permintaan sudah dihapus: tidak diulang tiap menit. Kegagalan tercatat di status & log.
+-            $this->error('Backup manual GAGAL: '.$e->getMessage());
+-
+-            return self::FAILURE;
+-        }
+-
+-        $this->info("Backup manual selesai: {$info['name']}");
+-
+-        return self::SUCCESS;
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/app/Http/Controllers/Admin/BackupController.php b/src/app/Http/Controllers/Admin/BackupController.php
+deleted file mode 100644
+index fef480a..0000000
+--- a/src/app/Http/Controllers/Admin/BackupController.php
++++ /dev/null
+@@ -1,74 +0,0 @@
+-<?php
+-
+-namespace App\Http\Controllers\Admin;
+-
+-use App\Http\Controllers\Controller;
+-use App\Services\Backup\BackupException;
+-use App\Services\Backup\BackupService;
+-use Illuminate\Http\RedirectResponse;
+-use Illuminate\Http\Request;
+-use Illuminate\Support\Facades\Log;
+-use Illuminate\View\View;
+-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+-
+-/**
+- * Halaman Backup — HANYA Admin (isi backup = seluruh data toko termasuk hash password).
+- *
+- * Sengaja TIDAK ada restore dan hapus di sini:
+- *  - Restore menimpa seluruh data; satu klik salah (atau akun yang disalahgunakan) bisa
+- *    menghapus data hari ini. Restore hanya lewat terminal: `php artisan backup:restore`.
+- *  - Penghapusan ditangani retensi otomatis.
+- *
+- * "Backup Sekarang" tidak menjalankan dump di request web (rawan kena batas waktu): hanya
+- * menaruh permintaan yang dikerjakan penjadwal dalam ±1 menit (lihat BackupTick).
+- */
+-class BackupController extends Controller
+-{
+-    public function __construct(private BackupService $backups)
+-    {
+-    }
+-
+-    public function index(): View
+-    {
+-        return view('admin.backup.index', [
+-            'status' => $this->backups->status(),
+-            'issues' => $this->backups->issues(),
+-            'items' => $this->backups->list(),
+-            'scheduleAt' => (string) config('backup.schedule_at'),
+-            'retentionDays' => (int) config('backup.retention_days'),
+-        ]);
+-    }
+-
+-    public function store(Request $request): RedirectResponse
+-    {
+-        try {
+-            $result = $this->backups->requestRun($request->user()->id);
+-        } catch (BackupException $e) {
+-            return back()->with('error', $e->getMessage());
+-        }
+-
+-        return match ($result) {
+-            BackupService::REQUEST_QUEUED => back()->with('success', 'Backup dijadwalkan dan akan selesai dalam sekitar 1 menit. Halaman ini memperbarui diri otomatis.'),
+-            BackupService::REQUEST_RUNNING => back()->with('success', 'Backup sedang berjalan. Tunggu sampai selesai.'),
+-            default => back()->with('success', 'Permintaan backup sudah dalam antrean. Tunggu sekitar 1 menit.'),
+-        };
+-    }
+-
+-    /**
+-     * Nama divalidasi dua lapis: pola di route (->where) dan BackupService::find() (pola ketat,
+-     * tanpa subfolder, tolak symlink). Tidak ada nama dari pengguna yang dipakai sebagai path mentah.
+-     */
+-    public function download(Request $request, string $name): BinaryFileResponse
+-    {
+-        $path = $this->backups->find($name);
+-        abort_if($path === null, 404);
+-
+-        Log::info('Backup diunduh', ['user_id' => $request->user()->id, 'file' => $name]);
+-
+-        return response()->download($path, $name, [
+-            'Content-Type' => 'application/zip',
+-            'Cache-Control' => 'no-store, private',
+-            'X-Content-Type-Options' => 'nosniff',
+-        ]);
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/app/Http/Controllers/Admin/DashboardController.php b/src/app/Http/Controllers/Admin/DashboardController.php
+index 426e174..79afb7a 100644
+--- a/src/app/Http/Controllers/Admin/DashboardController.php
++++ b/src/app/Http/Controllers/Admin/DashboardController.php
+@@ -8,7 +8,6 @@
+ use App\Models\PurchaseReturn;
+ use App\Models\Transaction;
+ use App\Models\TransactionDetail;
+-use App\Services\Backup\BackupService;
+ use App\Services\GrossProfitReport;
+ use App\Services\SalesReturnReport;
+ use Carbon\Carbon;
+@@ -20,7 +19,7 @@
+  * Periode lain dan rincian ada di menu Laporan.
+  *
+  * Isi: tiga angka hari ini (penjualan bersih, untung kotor, jumlah transaksi), "Perlu perhatian"
+- * (retur supplier menunggu, produk habis, status backup), grafik penjualan bersih 7 hari terakhir,
++ * (retur supplier menunggu, produk habis), grafik penjualan bersih 7 hari terakhir,
+  * dan 5 produk terlaris hari ini. Angka penjualan BERSIH (dikurangi retur menurut tanggal retur)
+  * lewat SalesReturnReport, dan untung lewat GrossProfitReport: sama persis dengan Modul Laporan.
+  */
+@@ -68,7 +67,7 @@ private function kpiHariIni(): array
+     /**
+      * Hal yang butuh tindakan Admin. Semua dihitung saat ini (bukan per periode).
+      *
+-     * @return array{retur_supplier: int, produk_habis: int, backup: array{status: string, label: string, waktu: ?Carbon}}
++     * @return array{retur_supplier: int, produk_habis: int}
+      */
+     private function perluPerhatian(): array
+     {
+@@ -77,30 +76,9 @@ private function perluPerhatian(): array
+             'retur_supplier' => PurchaseReturn::where('status', 'pending')->count(),
+             // Hanya produk aktif; sama dengan angka "Habis" di Laporan > Stok.
+             'produk_habis' => Product::active()->habis()->count(),
+-            'backup' => $this->statusBackup(),
+         ];
+     }
+ 
+-    /**
+-     * Ringkas kesehatan backup jadi satu kata untuk Dashboard (rinciannya ada di menu Backup).
+-     * Urutan: belum ada > gagal (setelah sukses terakhir) > sudah lama > berhasil.
+-     */
+-    private function statusBackup(): array
+-    {
+-        $status = app(BackupService::class)->status();
+-        $sukses = $status['last_success_at'];
+-        $gagal = $status['last_failure_at'];
+-
+-        [$kode, $label] = match (true) {
+-            $sukses === null => ['belum', 'Belum ada'],
+-            $gagal !== null && $gagal->gt($sukses) => ['gagal', 'Gagal'],
+-            $status['stale'] => ['lama', 'Sudah lama'],
+-            default => ['berhasil', 'Berhasil'],
+-        };
+-
+-        return ['status' => $kode, 'label' => $label, 'waktu' => $sukses];
+-    }
+-
+     /** Tren omzet harian (transaksi selesai) untuk grafik. */
+     private function grafikPenjualan(Carbon $from, Carbon $to): array
+     {
+diff --git a/src/app/Services/Backup/BackupException.php b/src/app/Services/Backup/BackupException.php
+deleted file mode 100644
+index 4e49e62..0000000
+--- a/src/app/Services/Backup/BackupException.php
++++ /dev/null
+@@ -1,13 +0,0 @@
+-<?php
+-
+-namespace App\Services\Backup;
+-
+-use RuntimeException;
+-
+-/**
+- * Kegagalan backup/restore yang pesannya aman & berguna ditampilkan ke operator
+- * (tidak pernah memuat password atau isi data).
+- */
+-class BackupException extends RuntimeException
+-{
+-}
+\ No newline at end of file
+diff --git a/src/app/Services/Backup/BackupService.php b/src/app/Services/Backup/BackupService.php
+deleted file mode 100644
+index c9e0b55..0000000
+--- a/src/app/Services/Backup/BackupService.php
++++ /dev/null
+@@ -1,933 +0,0 @@
+-<?php
+-
+-namespace App\Services\Backup;
+-
+-use Carbon\Carbon;
+-use Illuminate\Support\Number;
+-use Illuminate\Support\Facades\Artisan;
+-use Illuminate\Support\Facades\DB;
+-use Illuminate\Support\Facades\Log;
+-use Illuminate\Support\Facades\Schema;
+-use ZipArchive;
+-
+-/**
+- * Satu-satunya pintu pembuatan, verifikasi, retensi, dan restore paket backup (QA-012).
+- *
+- * Invarian yang dijaga di sini:
+- *  - Backup ditulis ke folder sementara lalu di-RENAME (atomik) ke nama akhir setelah
+- *    diverifikasi; file backup setengah jadi tidak pernah muncul di daftar.
+- *  - Backup lama dihapus (retensi) HANYA setelah backup baru berhasil, dan sekian backup
+- *    terbaru (keep_min) tidak pernah dihapus berapa pun umurnya.
+- *  - Satu operasi pada satu waktu (flock): backup terjadwal tidak bisa menabrak restore
+- *    atau backup manual.
+- *  - Restore SELALU didahului backup pengaman (label "pra-restore"); bila impor gagal,
+- *    dicoba pengembalian otomatis dari backup pengaman itu.
+- *  - Nama file dari luar divalidasi ketat (find()) dan nama entri zip divalidasi
+- *    (isSafeEntryName) — tidak ada path traversal / zip-slip.
+- *  - Zona waktu nama file & tampilan eksplisit (config backup.timezone), tidak
+- *    bergantung keputusan QA-008.
+- */
+-class BackupService
+-{
+-    public const LABELS = ['auto', 'manual', 'pra-restore'];
+-
+-    public const NAME_PATTERN = '/^backup-(\d{8})-(\d{6})-(auto|manual|pra-restore)\.zip$/';
+-
+-    public const REQUEST_QUEUED = 'queued';
+-
+-    public const REQUEST_ALREADY_PENDING = 'already_pending';
+-
+-    public const REQUEST_RUNNING = 'running';
+-
+-    private const FORMAT_VERSION = 1;
+-
+-    private const SQL_ENTRY = 'database.sql';
+-
+-    private const XLSX_ENTRY = 'arsip-data.xlsx';
+-
+-    private const MANIFEST_ENTRY = 'manifest.json';
+-
+-    private const STORAGE_PREFIX = 'storage-public/';
+-
+-    /** Format yang sudah terkompresi: disimpan apa adanya agar CPU tidak terbuang. */
+-    private const STORE_ONLY_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'zip', 'pdf'];
+-
+-    public function __construct(
+-        private DatabaseDumper $dumper,
+-        private ExcelArchive $excel,
+-    ) {
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Pembuatan
+-    // ------------------------------------------------------------------
+-
+-    /**
+-     * @return array{name: string, path: string, size: int, label: string, created_at: Carbon,
+-     *               warnings: list<string>, storage_files: int, tables: ?int, pruned: list<string>}
+-     *
+-     * @throws BackupException
+-     */
+-    public function create(string $label = 'auto'): array
+-    {
+-        if (! in_array($label, self::LABELS, true)) {
+-            throw new \InvalidArgumentException("Label backup tidak dikenal: {$label}");
+-        }
+-
+-        $dir = $this->directory();
+-        $lock = $this->acquireLock($dir);
+-
+-        try {
+-            return $this->createLocked($dir, $label);
+-        } finally {
+-            $this->releaseLock($lock);
+-        }
+-    }
+-
+-    /** @return array<string, mixed> */
+-    private function createLocked(string $dir, string $label): array
+-    {
+-        $startedAt = $this->clock();
+-        $tmp = null;
+-
+-        try {
+-            $this->removeStaleTemp($dir);
+-            $this->assertEnoughDiskSpace($dir);
+-
+-            $tmp = $dir.'/.tmp-'.bin2hex(random_bytes(6));
+-            if (! mkdir($tmp, 0700)) {
+-                throw new BackupException('Tidak bisa membuat folder kerja di dalam folder backup.');
+-            }
+-
+-            $sqlPath = $tmp.'/'.self::SQL_ENTRY;
+-            $this->dumper->dump($sqlPath);
+-            if (! is_file($sqlPath) || filesize($sqlPath) === 0) {
+-                throw new BackupException('Dump database kosong.');
+-            }
+-
+-            // Excel hanya salinan arsip: kegagalannya tidak boleh menggagalkan backup SQL.
+-            $warnings = [];
+-            $xlsxPath = $tmp.'/'.self::XLSX_ENTRY;
+-            try {
+-                $warnings = $this->excel->write($xlsxPath, $startedAt);
+-            } catch (\Throwable $e) {
+-                @unlink($xlsxPath);
+-                $warnings[] = 'Arsip Excel gagal dibuat: '.mb_substr($e->getMessage(), 0, 200);
+-                Log::warning('Backup: arsip Excel gagal', ['error' => $e->getMessage()]);
+-            }
+-
+-            [$storageFiles, $storageBytes] = $this->collectStorageFiles($warnings);
+-
+-            $manifest = [
+-                'format_version' => self::FORMAT_VERSION,
+-                'created_at' => $startedAt->toIso8601String(),
+-                'label' => $label,
+-                'app' => ['name' => config('app.name'), 'env' => config('app.env')],
+-                'database' => [
+-                    'name' => config('database.connections.'.config('database.default').'.database'),
+-                    'tables' => $this->tableCount(),
+-                    'last_migration' => $this->lastMigration(),
+-                ],
+-                'files' => [
+-                    self::SQL_ENTRY => ['size' => filesize($sqlPath), 'sha256' => hash_file('sha256', $sqlPath)],
+-                    self::XLSX_ENTRY => is_file($xlsxPath)
+-                        ? ['size' => filesize($xlsxPath), 'sha256' => hash_file('sha256', $xlsxPath)]
+-                        : null,
+-                ],
+-                'storage' => ['files' => count($storageFiles), 'bytes' => $storageBytes],
+-                'warnings' => $warnings,
+-            ];
+-            $manifestPath = $tmp.'/'.self::MANIFEST_ENTRY;
+-            file_put_contents($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+-
+-            $zipPath = $tmp.'/package.zip';
+-            $this->buildZip($zipPath, $sqlPath, $manifestPath, is_file($xlsxPath) ? $xlsxPath : null, $storageFiles);
+-            $this->verifyArchive($zipPath);
+-
+-            // Dua backup berlabel sama dalam detik yang sama (mis. tombol manual tepat setelah
+-            // backup manual lain) tidak boleh saling menimpa maupun dianggap gagal: stempel waktu
+-            // pada NAMA digeser per detik sampai unik (manifest tetap mencatat waktu sebenarnya).
+-            $nameTime = $startedAt->copy();
+-            do {
+-                $name = sprintf('backup-%s-%s.zip', $nameTime->format('Ymd-His'), $label);
+-                $final = $dir.'/'.$name;
+-                $taken = file_exists($final);
+-                if ($taken) {
+-                    $nameTime->addSecond();
+-                }
+-            } while ($taken);
+-            if (! rename($zipPath, $final)) {
+-                throw new BackupException('Gagal memindahkan backup ke nama akhir.');
+-            }
+-            @chmod($final, 0640);
+-
+-            $this->writeStatus($dir, [
+-                'last_run_at' => $startedAt->toIso8601String(),
+-                'last_success_at' => $startedAt->toIso8601String(),
+-                'last_file' => $name,
+-                'last_error' => null,
+-                'last_warnings' => $warnings,
+-            ]);
+-
+-            // Retensi dijalankan SETELAH sukses; kegagalannya tidak boleh membatalkan backup yang sudah jadi.
+-            try {
+-                $pruned = $this->prune();
+-            } catch (\Throwable $e) {
+-                $pruned = [];
+-                Log::warning('Backup: retensi gagal', ['error' => $e->getMessage()]);
+-            }
+-
+-            return [
+-                'name' => $name,
+-                'path' => $final,
+-                'size' => (int) filesize($final),
+-                'label' => $label,
+-                'created_at' => $startedAt,
+-                'warnings' => $warnings,
+-                'storage_files' => count($storageFiles),
+-                'tables' => $manifest['database']['tables'],
+-                'pruned' => $pruned,
+-            ];
+-        } catch (\Throwable $e) {
+-            $this->recordFailure($dir, $e, $startedAt);
+-
+-            throw $e instanceof BackupException
+-                ? $e
+-                : new BackupException('Backup gagal: '.mb_substr($e->getMessage(), 0, 300), 0, $e);
+-        } finally {
+-            if ($tmp !== null) {
+-                $this->deleteTree($tmp);
+-            }
+-        }
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Daftar, status, retensi
+-    // ------------------------------------------------------------------
+-
+-    /**
+-     * Backup yang ada, terbaru dulu.
+-     *
+-     * @return list<array{name: string, label: string, size: int, created_at: Carbon}>
+-     */
+-    public function list(): array
+-    {
+-        $dir = rtrim((string) config('backup.path'), '/\\');
+-        if (! is_dir($dir)) {
+-            return [];
+-        }
+-
+-        $items = [];
+-        foreach (scandir($dir) ?: [] as $file) {
+-            if (! preg_match(self::NAME_PATTERN, $file, $m) || ! is_file($dir.'/'.$file) || is_link($dir.'/'.$file)) {
+-                continue;
+-            }
+-
+-            $items[] = [
+-                'name' => $file,
+-                'label' => $m[3],
+-                'size' => (int) filesize($dir.'/'.$file),
+-                'created_at' => Carbon::createFromFormat('Ymd His', $m[1].' '.$m[2], config('backup.timezone')),
+-            ];
+-        }
+-
+-        usort($items, fn ($a, $b) => [$b['created_at']->getTimestamp(), $b['name']] <=> [$a['created_at']->getTimestamp(), $a['name']]);
+-
+-        return $items;
+-    }
+-
+-    /**
+-     * Path lengkap backup bernama $name, atau null. Nama divalidasi KETAT terhadap pola
+-     * (tidak boleh ada ../ atau subfolder) dan symlink ditolak.
+-     */
+-    public function find(string $name): ?string
+-    {
+-        if (! preg_match(self::NAME_PATTERN, $name)) {
+-            return null;
+-        }
+-
+-        $path = rtrim((string) config('backup.path'), '/\\').'/'.$name;
+-
+-        return is_file($path) && ! is_link($path) ? $path : null;
+-    }
+-
+-    /**
+-     * Hapus backup melewati masa retensi, tetapi selalu sisakan keep_min terbaru.
+-     *
+-     * @return list<string> nama file yang dihapus
+-     */
+-    public function prune(): array
+-    {
+-        $cutoff = $this->clock()->subDays((int) config('backup.retention_days'));
+-        $keepMin = (int) config('backup.keep_min');
+-        $deleted = [];
+-
+-        foreach (array_slice($this->list(), $keepMin) as $item) {
+-            if ($item['created_at']->lt($cutoff) && @unlink(rtrim((string) config('backup.path'), '/\\').'/'.$item['name'])) {
+-                $deleted[] = $item['name'];
+-            }
+-        }
+-
+-        return $deleted;
+-    }
+-
+-    /**
+-     * @return array{last_success_at: ?Carbon, last_run_at: ?Carbon, last_error: ?string, last_warnings: array,
+-     *               last_failure_at: ?Carbon, stale: bool, free_bytes: ?int}
+-     */
+-    public function status(): array
+-    {
+-        $dir = rtrim((string) config('backup.path'), '/\\');
+-        $raw = is_file($dir.'/status.json') ? json_decode((string) file_get_contents($dir.'/status.json'), true) : [];
+-        $raw = is_array($raw) ? $raw : [];
+-
+-        $parse = fn ($v) => $v ? Carbon::parse($v)->setTimezone(config('backup.timezone')) : null;
+-
+-        $lastSuccess = $parse($raw['last_success_at'] ?? null);
+-        if ($lastSuccess === null && ($newest = $this->list()[0] ?? null)) {
+-            $lastSuccess = $newest['created_at']; // backup yang dicopy manual ke folder ini
+-        }
+-
+-        $stale = $lastSuccess === null
+-            || $lastSuccess->lt($this->clock()->subHours((int) config('backup.stale_after_hours')));
+-
+-        return [
+-            'last_success_at' => $lastSuccess,
+-            'last_run_at' => $parse($raw['last_run_at'] ?? null),
+-            'last_failure_at' => $parse($raw['last_failure_at'] ?? null),
+-            'last_error' => $raw['last_error'] ?? null,
+-            'last_warnings' => $raw['last_warnings'] ?? [],
+-            'stale' => $stale,
+-            'free_bytes' => is_dir($dir) ? ($this->freeBytes($dir)) : null,
+-            'running' => $this->isRunning(),
+-            'pending_request' => $this->pendingRequest(),
+-            'scheduler_seen_at' => $this->heartbeatAt(),
+-            'scheduler_alive' => $this->schedulerAlive(),
+-        ];
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Status berjalan, permintaan manual dari UI, detak penjadwal
+-    // ------------------------------------------------------------------
+-
+-    /** Apakah backup/restore sedang berjalan (kunci sedang dipegang proses lain). */
+-    public function isRunning(): bool
+-    {
+-        $dir = rtrim((string) config('backup.path'), '/\\');
+-        if (! is_dir($dir)) {
+-            return false;
+-        }
+-
+-        $handle = @fopen($dir.'/.lock', 'c');
+-        if ($handle === false) {
+-            return false;
+-        }
+-
+-        $acquired = flock($handle, LOCK_EX | LOCK_NB);
+-        if ($acquired) {
+-            flock($handle, LOCK_UN);
+-        }
+-        fclose($handle);
+-
+-        return ! $acquired;
+-    }
+-
+-    /**
+-     * Minta backup manual dari UI. Dump TIDAK dijalankan di request web (bisa kena batas waktu
+-     * Nginx/PHP); permintaan ditaruh sebagai file penanda lalu dikerjakan penjadwal (backup:tick).
+-     * Pembuatan file memakai mode 'x' (atomik): dua klik bersamaan tidak membuat dua permintaan.
+-     *
+-     * @return self::REQUEST_QUEUED|self::REQUEST_ALREADY_PENDING|self::REQUEST_RUNNING
+-     */
+-    public function requestRun(?int $userId = null): string
+-    {
+-        $dir = $this->directory();
+-
+-        if ($this->isRunning()) {
+-            return self::REQUEST_RUNNING;
+-        }
+-
+-        $handle = @fopen($dir.'/run-requested', 'x');
+-        if ($handle === false) {
+-            return self::REQUEST_ALREADY_PENDING;
+-        }
+-
+-        fwrite($handle, (string) json_encode([
+-            'requested_at' => $this->clock()->toIso8601String(),
+-            'requested_by' => $userId,
+-        ]));
+-        fclose($handle);
+-
+-        return self::REQUEST_QUEUED;
+-    }
+-
+-    /** @return array<string, mixed>|null */
+-    public function pendingRequest(): ?array
+-    {
+-        $file = rtrim((string) config('backup.path'), '/\\').'/run-requested';
+-        if (! is_file($file)) {
+-            return null;
+-        }
+-
+-        $data = json_decode((string) file_get_contents($file), true);
+-
+-        return is_array($data) ? $data : [];
+-    }
+-
+-    /**
+-     * Ambil & hapus permintaan manual (rename atomik: bila dua proses berebut, hanya satu yang menang).
+-     * Dihapus SEBELUM backup dijalankan supaya permintaan yang gagal tidak diulang tanpa henti.
+-     *
+-     * @return array<string, mixed>|null
+-     */
+-    public function consumeRequest(): ?array
+-    {
+-        $file = rtrim((string) config('backup.path'), '/\\').'/run-requested';
+-        if (! is_file($file)) {
+-            return null;
+-        }
+-
+-        $taken = $file.'.taking-'.getmypid();
+-        if (! @rename($file, $taken)) {
+-            return null;
+-        }
+-
+-        $data = json_decode((string) file_get_contents($taken), true);
+-        @unlink($taken);
+-
+-        return is_array($data) ? $data : [];
+-    }
+-
+-    /** Dipanggil penjadwal tiap menit: bukti bahwa penjadwal (dan akses ke folder backup) hidup. */
+-    public function recordHeartbeat(): void
+-    {
+-        file_put_contents($this->directory().'/scheduler-heartbeat', $this->clock()->toIso8601String(), LOCK_EX);
+-    }
+-
+-    public function heartbeatAt(): ?Carbon
+-    {
+-        $file = rtrim((string) config('backup.path'), '/\\').'/scheduler-heartbeat';
+-        if (! is_file($file)) {
+-            return null;
+-        }
+-
+-        try {
+-            return Carbon::parse((string) file_get_contents($file))->setTimezone(config('backup.timezone'));
+-        } catch (\Throwable) {
+-            return null;
+-        }
+-    }
+-
+-    public function schedulerAlive(): bool
+-    {
+-        $seen = $this->heartbeatAt();
+-
+-        return $seen !== null
+-            && $seen->gte($this->clock()->subMinutes((int) config('backup.scheduler_dead_after_minutes')));
+-    }
+-
+-    /**
+-     * Masalah yang perlu diketahui Admin, terparah dulu. Kosong = semua sehat.
+-     *
+-     * @return list<array{level: 'danger'|'warning', message: string}>
+-     */
+-    public function issues(): array
+-    {
+-        $status = $this->status();
+-        $issues = [];
+-        $ago = fn (Carbon $t) => $t->copy()->locale('id')->diffForHumans();
+-
+-        if ($status['last_success_at'] === null) {
+-            $issues[] = ['level' => 'danger', 'message' => 'Belum ada backup sama sekali. Data belum terlindungi.'];
+-        } elseif ($status['stale']) {
+-            $issues[] = [
+-                'level' => 'danger',
+-                'message' => 'Backup sukses terakhir '.$ago($status['last_success_at']).' (lebih dari '.config('backup.stale_after_hours').' jam).',
+-            ];
+-        }
+-
+-        if ($status['last_error'] !== null) {
+-            $issues[] = ['level' => 'danger', 'message' => 'Backup terakhir GAGAL: '.$status['last_error']];
+-        }
+-
+-        if (! $status['scheduler_alive']) {
+-            $issues[] = [
+-                'level' => 'warning',
+-                'message' => 'Penjadwal tidak aktif, sehingga backup otomatis dan tombol "Backup Sekarang" tidak akan berjalan. Periksa container toko_scheduler.',
+-            ];
+-        }
+-
+-        if ($status['free_bytes'] !== null && $status['free_bytes'] < (int) config('backup.disk_warn_mb') * 1024 * 1024) {
+-            $issues[] = [
+-                'level' => 'warning',
+-                'message' => 'Ruang disk tempat backup hampir habis (tersisa '.Number::fileSize($status['free_bytes'], 1).').',
+-            ];
+-        }
+-
+-        if ($status['last_warnings'] !== []) {
+-            $issues[] = ['level' => 'warning', 'message' => 'Backup terakhir selesai dengan peringatan: '.$status['last_warnings'][0]];
+-        }
+-
+-        return $issues;
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Verifikasi & restore
+-    // ------------------------------------------------------------------
+-
+-    /**
+-     * Pastikan zip utuh, semua nama entri aman, manifest valid, dan checksum database.sql cocok.
+-     *
+-     * @return array<string, mixed> manifest
+-     *
+-     * @throws BackupException
+-     */
+-    public function verifyArchive(string $path): array
+-    {
+-        if (! is_file($path)) {
+-            throw new BackupException('File backup tidak ditemukan.');
+-        }
+-
+-        $zip = new ZipArchive();
+-        if ($zip->open($path, ZipArchive::CHECKCONS) !== true) {
+-            throw new BackupException('File backup rusak atau bukan arsip zip yang valid.');
+-        }
+-
+-        try {
+-            for ($i = 0; $i < $zip->numFiles; $i++) {
+-                $entry = (string) $zip->getNameIndex($i);
+-                if (! $this->isSafeEntryName($entry)) {
+-                    throw new BackupException('File backup memuat nama entri yang tidak aman dan ditolak.');
+-                }
+-            }
+-
+-            $raw = $zip->getFromName(self::MANIFEST_ENTRY);
+-            $manifest = $raw === false ? null : json_decode($raw, true);
+-            if (! is_array($manifest) || ! isset($manifest['format_version'])) {
+-                throw new BackupException('manifest.json tidak ada atau tidak valid — ini bukan paket backup aplikasi ini.');
+-            }
+-            if ((int) $manifest['format_version'] > self::FORMAT_VERSION) {
+-                throw new BackupException('Backup dibuat oleh versi aplikasi yang lebih baru dan tidak bisa dibaca versi ini.');
+-            }
+-
+-            $expected = $manifest['files'][self::SQL_ENTRY]['sha256'] ?? null;
+-            $stream = $zip->getStream(self::SQL_ENTRY);
+-            if (! is_string($expected) || $stream === false) {
+-                throw new BackupException('database.sql tidak ada di dalam paket backup.');
+-            }
+-
+-            $ctx = hash_init('sha256');
+-            while (! feof($stream)) {
+-                $chunk = fread($stream, 1024 * 1024);
+-                if ($chunk === false) {
+-                    break;
+-                }
+-                hash_update($ctx, $chunk);
+-            }
+-            fclose($stream);
+-
+-            if (! hash_equals($expected, hash_final($ctx))) {
+-                throw new BackupException('Checksum database.sql tidak cocok — file backup rusak atau telah diubah.');
+-            }
+-
+-            return $manifest;
+-        } finally {
+-            $zip->close();
+-        }
+-    }
+-
+-    /**
+-     * Pulihkan dari $zipPath. DESTRUKTIF: seluruh isi database sekarang diganti.
+-     *
+-     * Urutan: verifikasi -> backup pengaman -> kosongkan+impor -> migrate -> pulihkan file.
+-     * Bila impor gagal, dicoba kembalikan dari backup pengaman.
+-     *
+-     * @return array{safety_backup: string, files_restored: int, manifest: array<string, mixed>}
+-     *
+-     * @throws BackupException
+-     */
+-    public function restore(string $zipPath): array
+-    {
+-        $manifest = $this->verifyArchive($zipPath);
+-
+-        $dir = $this->directory();
+-        $lock = $this->acquireLock($dir);
+-        $tmp = null;
+-
+-        try {
+-            $tmp = $dir.'/.tmp-'.bin2hex(random_bytes(6));
+-            if (! mkdir($tmp, 0700)) {
+-                throw new BackupException('Tidak bisa membuat folder kerja di dalam folder backup.');
+-            }
+-
+-            $sql = $tmp.'/restore.sql';
+-            $this->extractEntry($zipPath, self::SQL_ENTRY, $sql);
+-
+-            // Backup pengaman SEBELUM menyentuh apa pun. Bila gagal, restore dibatalkan total.
+-            $safety = $this->createLocked($dir, 'pra-restore');
+-            $safetySql = $tmp.'/safety.sql';
+-            $this->extractEntry($safety['path'], self::SQL_ENTRY, $safetySql);
+-
+-            try {
+-                $this->dumper->restore($sql);
+-            } catch (\Throwable $e) {
+-                $reason = mb_substr($e->getMessage(), 0, 300);
+-                try {
+-                    $this->dumper->restore($safetySql);
+-                } catch (\Throwable) {
+-                    throw new BackupException(
+-                        "Restore gagal ({$reason}) DAN pengembalian otomatis juga gagal. "
+-                        ."Pulihkan manual dari backup pengaman: {$safety['name']}"
+-                    );
+-                }
+-
+-                throw new BackupException(
+-                    "Restore gagal ({$reason}). Database sudah dikembalikan ke kondisi sebelum restore."
+-                );
+-            }
+-
+-            if (Artisan::call('migrate', ['--force' => true]) !== 0) {
+-                throw new BackupException(
+-                    'Data berhasil dipulihkan, tetapi migrasi lanjutan gagal. Jalankan "php artisan migrate --force" dan periksa pesannya. '
+-                    ."Backup pengaman tersedia: {$safety['name']}"
+-                );
+-            }
+-
+-            return [
+-                'safety_backup' => $safety['name'],
+-                'files_restored' => $this->restoreFiles($zipPath),
+-                'manifest' => $manifest,
+-            ];
+-        } finally {
+-            if ($tmp !== null) {
+-                $this->deleteTree($tmp);
+-            }
+-            $this->releaseLock($lock);
+-        }
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Internal
+-    // ------------------------------------------------------------------
+-
+-    private function clock(): Carbon
+-    {
+-        return Carbon::now(config('backup.timezone'));
+-    }
+-
+-    private function directory(): string
+-    {
+-        $dir = rtrim((string) config('backup.path'), '/\\');
+-        if ($dir === '') {
+-            throw new BackupException('Folder backup belum dikonfigurasi (BACKUP_PATH).');
+-        }
+-
+-        if (! is_dir($dir) && ! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
+-            throw new BackupException("Folder backup tidak bisa dibuat: {$dir}. Periksa izin folder / volume Docker.");
+-        }
+-
+-        if (! is_writable($dir)) {
+-            throw new BackupException("Folder backup tidak bisa ditulis: {$dir}. Periksa izin folder / volume Docker.");
+-        }
+-
+-        return $dir;
+-    }
+-
+-    /** @return resource */
+-    private function acquireLock(string $dir)
+-    {
+-        $handle = fopen($dir.'/.lock', 'c');
+-        if ($handle === false || ! flock($handle, LOCK_EX | LOCK_NB)) {
+-            if (is_resource($handle)) {
+-                fclose($handle);
+-            }
+-            throw new BackupException('Backup atau restore lain sedang berjalan. Coba lagi beberapa menit lagi.');
+-        }
+-
+-        return $handle;
+-    }
+-
+-    /** @param  resource  $handle */
+-    private function releaseLock($handle): void
+-    {
+-        flock($handle, LOCK_UN);
+-        fclose($handle);
+-    }
+-
+-    private function freeBytes(string $dir): ?int
+-    {
+-        $free = @disk_free_space($dir);
+-
+-        return $free === false ? null : (int) $free;
+-    }
+-
+-    private function assertEnoughDiskSpace(string $dir): void
+-    {
+-        $free = $this->freeBytes($dir);
+-        if ($free === null) {
+-            return; // tidak bisa ditentukan (mis. filesystem khusus): jangan menghalangi backup
+-        }
+-
+-        $newest = $this->list()[0]['size'] ?? 0;
+-        $need = max((int) config('backup.min_free_mb') * 1024 * 1024, 2 * $newest);
+-
+-        if ($free < $need) {
+-            throw new BackupException(sprintf(
+-                'Ruang disk tidak cukup untuk backup: tersisa %s MB, dibutuhkan minimal %s MB. Hapus backup lama atau tambah ruang disk.',
+-                number_format($free / 1048576, 0, ',', '.'),
+-                number_format($need / 1048576, 0, ',', '.')
+-            ));
+-        }
+-    }
+-
+-    /** Folder kerja sisa proses yang mati mendadak (lebih dari 1 hari). */
+-    private function removeStaleTemp(string $dir): void
+-    {
+-        foreach (glob($dir.'/.tmp-*') ?: [] as $stale) {
+-            if (is_dir($stale) && filemtime($stale) < time() - 86400) {
+-                $this->deleteTree($stale);
+-            }
+-        }
+-    }
+-
+-    /**
+-     * @param  list<string>  $warnings  diisi bila ada file yang dilewati
+-     * @return array{0: list<array{0: string, 1: string}>, 1: int} [[path, nama entri], ...], total byte
+-     */
+-    private function collectStorageFiles(array &$warnings): array
+-    {
+-        $base = rtrim((string) config('backup.storage_source'), '/\\');
+-        if (! is_dir($base)) {
+-            return [[], 0];
+-        }
+-
+-        $files = [];
+-        $bytes = 0;
+-        $iterator = new \RecursiveIteratorIterator(
+-            new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS)
+-        );
+-
+-        foreach ($iterator as $file) {
+-            /** @var \SplFileInfo $file */
+-            if (! $file->isFile() || $file->isLink() || $file->getFilename() === '.gitignore') {
+-                continue;
+-            }
+-
+-            $relative = str_replace('\\', '/', substr($file->getPathname(), strlen($base) + 1));
+-            if (! $file->isReadable()) {
+-                $warnings[] = "File dilewati karena tidak bisa dibaca: {$relative}";
+-
+-                continue;
+-            }
+-
+-            $files[] = [$file->getPathname(), self::STORAGE_PREFIX.$relative];
+-            $bytes += (int) $file->getSize();
+-        }
+-
+-        return [$files, $bytes];
+-    }
+-
+-    /** @param  list<array{0: string, 1: string}>  $storageFiles */
+-    private function buildZip(string $zipPath, string $sql, string $manifest, ?string $xlsx, array $storageFiles): void
+-    {
+-        $zip = new ZipArchive();
+-        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
+-            throw new BackupException('Tidak bisa membuat arsip zip.');
+-        }
+-
+-        $add = function (string $path, string $entry) use ($zip): void {
+-            if (! $zip->addFile($path, $entry)) {
+-                throw new BackupException("Gagal memasukkan {$entry} ke arsip.");
+-            }
+-            if (in_array(strtolower(pathinfo($entry, PATHINFO_EXTENSION)), self::STORE_ONLY_EXTENSIONS, true)) {
+-                $zip->setCompressionName($entry, ZipArchive::CM_STORE);
+-            }
+-        };
+-
+-        $add($sql, self::SQL_ENTRY);
+-        $add($manifest, self::MANIFEST_ENTRY);
+-        if ($xlsx !== null) {
+-            $add($xlsx, self::XLSX_ENTRY);
+-        }
+-        foreach ($storageFiles as [$path, $entry]) {
+-            $add($path, $entry);
+-        }
+-
+-        // ZipArchive baru benar-benar menulis saat close(); gagal di sini biasanya disk penuh.
+-        if (! $zip->close()) {
+-            throw new BackupException('Gagal menulis arsip zip (kemungkinan ruang disk habis).');
+-        }
+-    }
+-
+-    /** Hanya nama entri yang dikenal; tidak boleh keluar dari folder tujuan (zip-slip). */
+-    private function isSafeEntryName(string $name): bool
+-    {
+-        if (in_array($name, [self::SQL_ENTRY, self::XLSX_ENTRY, self::MANIFEST_ENTRY], true)) {
+-            return true;
+-        }
+-
+-        if (! str_starts_with($name, self::STORAGE_PREFIX) || preg_match('/[\\\\:\0]/', $name)) {
+-            return false;
+-        }
+-
+-        $relative = substr($name, strlen(self::STORAGE_PREFIX));
+-        if ($relative === '' || str_starts_with($relative, '/')) {
+-            return false;
+-        }
+-
+-        foreach (explode('/', rtrim($relative, '/')) as $segment) {
+-            if ($segment === '' || $segment === '.' || $segment === '..') {
+-                return false;
+-            }
+-        }
+-
+-        return true;
+-    }
+-
+-    private function extractEntry(string $zipPath, string $entry, string $destination): void
+-    {
+-        $zip = new ZipArchive();
+-        if ($zip->open($zipPath) !== true) {
+-            throw new BackupException('File backup tidak bisa dibuka.');
+-        }
+-
+-        try {
+-            $in = $zip->getStream($entry);
+-            $out = fopen($destination, 'wb');
+-            if ($in === false || $out === false) {
+-                throw new BackupException("Gagal mengekstrak {$entry} dari backup.");
+-            }
+-
+-            stream_copy_to_stream($in, $out);
+-            fclose($in);
+-            if (! fclose($out)) {
+-                throw new BackupException("Gagal menulis hasil ekstrak {$entry} (ruang disk habis?).");
+-            }
+-        } finally {
+-            $zip->close();
+-        }
+-    }
+-
+-    /** Salin storage-public/* ke folder sumber. File yang sudah ada ditimpa; yang tidak ada di backup dibiarkan. */
+-    private function restoreFiles(string $zipPath): int
+-    {
+-        $base = rtrim((string) config('backup.storage_source'), '/\\');
+-        if (! is_dir($base) && ! @mkdir($base, 0775, true) && ! is_dir($base)) {
+-            throw new BackupException("Folder file unggahan tidak bisa dibuat: {$base}");
+-        }
+-        $realBase = realpath($base);
+-
+-        $zip = new ZipArchive();
+-        if ($zip->open($zipPath) !== true) {
+-            throw new BackupException('File backup tidak bisa dibuka.');
+-        }
+-
+-        $count = 0;
+-        try {
+-            for ($i = 0; $i < $zip->numFiles; $i++) {
+-                $entry = (string) $zip->getNameIndex($i);
+-                if (! str_starts_with($entry, self::STORAGE_PREFIX) || str_ends_with($entry, '/')) {
+-                    continue;
+-                }
+-
+-                $target = $base.'/'.substr($entry, strlen(self::STORAGE_PREFIX));
+-                $parent = dirname($target);
+-                if (! is_dir($parent) && ! @mkdir($parent, 0775, true) && ! is_dir($parent)) {
+-                    throw new BackupException("Folder tujuan file tidak bisa dibuat: {$parent}");
+-                }
+-
+-                // Pertahanan lapis dua: walau nama entri lolos validasi, tujuan akhir harus tetap di dalam folder sumber.
+-                $realParent = realpath($parent);
+-                if ($realParent === false || ! str_starts_with($realParent.DIRECTORY_SEPARATOR, $realBase.DIRECTORY_SEPARATOR)) {
+-                    throw new BackupException('Tujuan file berada di luar folder unggahan dan ditolak.');
+-                }
+-
+-                $in = $zip->getStream($entry);
+-                $partial = $target.'.restoring';
+-                $out = fopen($partial, 'wb');
+-                if ($in === false || $out === false) {
+-                    throw new BackupException("Gagal memulihkan file: {$entry}");
+-                }
+-                stream_copy_to_stream($in, $out);
+-                fclose($in);
+-                fclose($out);
+-
+-                if (! rename($partial, $target)) {
+-                    @unlink($partial);
+-                    throw new BackupException("Gagal memulihkan file: {$entry}");
+-                }
+-                @chmod($target, 0664);
+-                $count++;
+-            }
+-        } finally {
+-            $zip->close();
+-        }
+-
+-        return $count;
+-    }
+-
+-    /** @param  array<string, mixed>  $data */
+-    private function writeStatus(string $dir, array $data): void
+-    {
+-        $path = $dir.'/status.json';
+-        $current = is_file($path) ? json_decode((string) file_get_contents($path), true) : [];
+-        $merged = array_merge(is_array($current) ? $current : [], $data);
+-
+-        file_put_contents($path, json_encode($merged, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+-    }
+-
+-    private function recordFailure(string $dir, \Throwable $e, Carbon $at): void
+-    {
+-        Log::error('Backup gagal', ['error' => $e->getMessage()]);
+-
+-        try {
+-            $this->writeStatus($dir, [
+-                'last_run_at' => $at->toIso8601String(),
+-                'last_failure_at' => $at->toIso8601String(),
+-                'last_error' => mb_substr($e->getMessage(), 0, 300),
+-            ]);
+-        } catch (\Throwable) {
+-            // Gagal mencatat status tidak boleh menutupi kesalahan aslinya.
+-        }
+-    }
+-
+-    private function tableCount(): ?int
+-    {
+-        try {
+-            return count(Schema::getTableListing());
+-        } catch (\Throwable) {
+-            return null;
+-        }
+-    }
+-
+-    private function lastMigration(): ?string
+-    {
+-        try {
+-            return DB::table('migrations')->orderByDesc('id')->value('migration');
+-        } catch (\Throwable) {
+-            return null;
+-        }
+-    }
+-
+-    private function deleteTree(string $path): void
+-    {
+-        if (is_link($path) || is_file($path)) {
+-            @unlink($path);
+-
+-            return;
+-        }
+-        if (! is_dir($path)) {
+-            return;
+-        }
+-
+-        $iterator = new \RecursiveIteratorIterator(
+-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
+-            \RecursiveIteratorIterator::CHILD_FIRST
+-        );
+-        foreach ($iterator as $item) {
+-            /** @var \SplFileInfo $item */
+-            ($item->isDir() && ! $item->isLink()) ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+-        }
+-        @rmdir($path);
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/app/Services/Backup/DatabaseDumper.php b/src/app/Services/Backup/DatabaseDumper.php
+deleted file mode 100644
+index 10e44b7..0000000
+--- a/src/app/Services/Backup/DatabaseDumper.php
++++ /dev/null
+@@ -1,23 +0,0 @@
+-<?php
+-
+-namespace App\Services\Backup;
+-
+-use Illuminate\Container\Attributes\Bind;
+-
+-/**
+- * Pemisah antara logika paket backup (BackupService) dengan mesin database.
+- * Implementasi nyata: MysqlDumper. Test memakai pengganti palsu supaya logika
+- * paket/retensi/restore bisa diuji di SQLite.
+- */
+-#[Bind(MysqlDumper::class)]
+-interface DatabaseDumper
+-{
+-    /** Tulis dump SQL lengkap database aktif ke $targetPath. Lempar BackupException bila gagal. */
+-    public function dump(string $targetPath): void;
+-
+-    /**
+-     * KOSONGKAN database aktif lalu impor $sqlPath. Hanya dipanggil dari alur restore
+-     * setelah backup pengaman dibuat. Lempar BackupException bila gagal.
+-     */
+-    public function restore(string $sqlPath): void;
+-}
+\ No newline at end of file
+diff --git a/src/app/Services/Backup/ExcelArchive.php b/src/app/Services/Backup/ExcelArchive.php
+deleted file mode 100644
+index 049d451..0000000
+--- a/src/app/Services/Backup/ExcelArchive.php
++++ /dev/null
+@@ -1,152 +0,0 @@
+-<?php
+-
+-namespace App\Services\Backup;
+-
+-use Illuminate\Support\Facades\DB;
+-use Illuminate\Support\Facades\Schema;
+-use OpenSpout\Common\Entity\Cell;
+-use OpenSpout\Common\Entity\Cell\StringCell;
+-use OpenSpout\Common\Entity\Row;
+-use OpenSpout\Common\Entity\Style\Style;
+-use OpenSpout\Writer\XLSX\Writer;
+-
+-/**
+- * Salinan BACA-SAJA data bisnis dalam satu file Excel, untuk arsip dan dilihat pemilik.
+- * BUKAN bahan restore (itu tugas database.sql).
+- *
+- * Desain:
+- *  - Hanya tabel di config('backup.excel_tables') (allowlist). Kolom sensitif (password,
+- *    remember_token) tidak ada di daftar kolom `users`.
+- *  - Streaming (openspout + lazyById): memori tetap kecil walau ratusan ribu baris;
+- *    server hanya punya RAM 2–4GB.
+- *  - Teks SELALU ditulis sebagai StringCell eksplisit. Cell::fromValue() bawaan openspout
+- *    mengubah teks berawalan "=" menjadi RUMUS aktif — nama produk "=HYPERLINK(...)" akan
+- *    jadi injeksi rumus saat arsip dibuka di Excel. Jangan ganti kembali ke Row::fromValues()
+- *    untuk data dari database.
+- *  - Lembar yang melebihi batas baris Excel dipecah otomatis: "Transaksi", "Transaksi (2)", ...
+- */
+-class ExcelArchive
+-{
+-    /** Batas Excel 1.048.576 baris, termasuk 1 baris header. */
+-    public const MAX_ROWS_PER_SHEET = 1_048_000;
+-
+-    private const NUMERIC_TYPES = [
+-        'int', 'integer', 'tinyint', 'smallint', 'mediumint', 'bigint',
+-        'decimal', 'numeric', 'float', 'double', 'real',
+-    ];
+-
+-    public function __construct(private int $maxRowsPerSheet = self::MAX_ROWS_PER_SHEET)
+-    {
+-    }
+-
+-    /**
+-     * @return list<string> peringatan (mis. tabel yang dilewati); kosong bila semua lancar
+-     */
+-    public function write(string $path, \DateTimeInterface $createdAt): array
+-    {
+-        $warnings = [];
+-        $writer = new Writer();
+-        $writer->openToFile($path);
+-
+-        try {
+-            $header = (new Style())->setFontBold();
+-
+-            $writer->getCurrentSheet()->setName('Info');
+-            $writer->addRow(Row::fromValues(['Arsip data Retail Management'], $header));
+-            $writer->addRow(Row::fromValues(['Dibuat', $createdAt->format('Y-m-d H:i:s T')]));
+-            $writer->addRow(Row::fromValues([
+-                'Catatan',
+-                'Salinan BACA-SAJA untuk arsip. File ini TIDAK bisa dipakai untuk restore; gunakan file database.sql di dalam paket backup.',
+-            ]));
+-
+-            foreach ((array) config('backup.excel_tables') as $table => $def) {
+-                try {
+-                    $this->writeTable($writer, $header, (string) $table, $def);
+-                } catch (\Throwable $e) {
+-                    $warnings[] = "Tabel {$table} dilewati di Excel: ".mb_substr($e->getMessage(), 0, 150);
+-                }
+-            }
+-        } finally {
+-            $writer->close();
+-        }
+-
+-        return $warnings;
+-    }
+-
+-    /** @param  array{label: string, columns: ?array<int, string>}  $def */
+-    private function writeTable(Writer $writer, Style $header, string $table, array $def): void
+-    {
+-        if (! Schema::hasTable($table)) {
+-            throw new \RuntimeException('tabel tidak ada');
+-        }
+-
+-        $types = [];
+-        foreach (Schema::getColumns($table) as $col) {
+-            $types[$col['name']] = strtolower((string) ($col['type_name'] ?? ''));
+-        }
+-
+-        $columns = $def['columns'] ?? array_keys($types);
+-        $columns = array_values(array_filter($columns, fn ($c) => isset($types[$c])));
+-        if ($columns === []) {
+-            throw new \RuntimeException('tidak ada kolom yang bisa diekspor');
+-        }
+-
+-        $label = $def['label'];
+-        $part = 1;
+-        $rows = 0;
+-
+-        $writer->addNewSheetAndMakeItCurrent()->setName($this->sheetName($label, $part));
+-        $writer->addRow(Row::fromValues($columns, $header));
+-        $rows++;
+-
+-        $query = DB::table($table)->select($columns);
+-
+-        foreach ($query->lazyById(1000, 'id') as $record) {
+-            if ($rows >= $this->maxRowsPerSheet) {
+-                $part++;
+-                $writer->addNewSheetAndMakeItCurrent()->setName($this->sheetName($label, $part));
+-                $writer->addRow(Row::fromValues($columns, $header));
+-                $rows = 1;
+-            }
+-
+-            $values = [];
+-            foreach ($columns as $c) {
+-                $values[] = $this->cast($record->{$c} ?? null, $types[$c]);
+-            }
+-
+-            $writer->addRow($this->row($values));
+-            $rows++;
+-        }
+-    }
+-
+-    /** @param  list<mixed>  $values */
+-    private function row(array $values): Row
+-    {
+-        return new Row(array_map(
+-            fn ($v) => is_string($v) && $v !== '' ? new StringCell($v, null) : Cell::fromValue($v),
+-            $values
+-        ));
+-    }
+-
+-    private function cast(mixed $value, string $type): mixed
+-    {
+-        if ($value === null) {
+-            return null;
+-        }
+-
+-        if (in_array($type, self::NUMERIC_TYPES, true) && is_numeric($value)) {
+-            return $value + 0; // "12.500" -> 12.5, "3" -> 3
+-        }
+-
+-        return (string) $value;
+-    }
+-
+-    /** Nama lembar Excel: maks 31 karakter, tanpa [ ] : * ? / \ */
+-    private function sheetName(string $label, int $part): string
+-    {
+-        $suffix = $part > 1 ? " ({$part})" : '';
+-        $clean = preg_replace('/[\[\]:*?\/\\\\]/', '', $label);
+-
+-        return mb_substr($clean, 0, 31 - mb_strlen($suffix)).$suffix;
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/app/Services/Backup/MysqlDumper.php b/src/app/Services/Backup/MysqlDumper.php
+deleted file mode 100644
+index 85dffee..0000000
+--- a/src/app/Services/Backup/MysqlDumper.php
++++ /dev/null
+@@ -1,215 +0,0 @@
+-<?php
+-
+-namespace App\Services\Backup;
+-
+-use Illuminate\Support\Facades\Schema;
+-use Symfony\Component\Process\Process;
+-
+-/**
+- * Dump & restore MySQL lewat klien baris-perintah (mysqldump / mysql).
+- *
+- * Keamanan:
+- *  - Password TIDAK pernah dikirim sebagai argumen (terlihat di `ps`). Kredensial
+- *    ditulis ke file opsi sementara berizin 0600 yang SELALU dihapus (finally).
+- *  - Perintah dijalankan sebagai array argumen, tanpa shell — tidak ada injeksi.
+- *  - Pesan error tidak memuat password; hanya baris terakhir stderr klien.
+- *
+- * Catatan klien: container `app` (Debian) memasang klien MariaDB. Sudah diuji ke
+- * MySQL 8 (akun caching_sha2_password). `--no-tablespaces` WAJIB karena akun aplikasi
+- * tidak punya hak PROCESS; tanpanya dump gagal.
+- */
+-class MysqlDumper implements DatabaseDumper
+-{
+-    public function dump(string $targetPath): void
+-    {
+-        $cfg = $this->connectionConfig();
+-        $optionsFile = $this->writeOptionsFile($cfg);
+-
+-        try {
+-            $process = new Process([
+-                (string) config('backup.dump_binary'),
+-                '--defaults-extra-file='.$optionsFile, // HARUS argumen pertama
+-                '--single-transaction',                // snapshot konsisten tanpa mengunci tabel (kasir tetap jalan)
+-                '--quick',
+-                '--routines',
+-                '--triggers',
+-                '--hex-blob',
+-                '--no-tablespaces',
+-                '--default-character-set=utf8mb4',
+-                '--result-file='.$targetPath,
+-                $cfg['database'],
+-            ], null, null, null, (float) config('backup.timeout'));
+-
+-            $process->run();
+-
+-            if (! $process->isSuccessful()) {
+-                throw new BackupException('Dump database gagal: '.$this->lastError($process));
+-            }
+-        } finally {
+-            @unlink($optionsFile);
+-        }
+-
+-        $this->assertDumpComplete($targetPath);
+-    }
+-
+-    public function restore(string $sqlPath): void
+-    {
+-        $cfg = $this->connectionConfig();
+-        $optionsFile = $this->writeOptionsFile($cfg);
+-
+-        try {
+-            // Buang SEMUA tabel dulu: tabel yang ada sekarang tetapi tidak ada di backup
+-            // (mis. dari migrasi yang lebih baru) tidak boleh tersisa dan membuat `migrate` bentrok.
+-            Schema::dropAllTables();
+-
+-            $input = fopen($sqlPath, 'rb');
+-            if ($input === false) {
+-                throw new BackupException('File SQL backup tidak bisa dibaca.');
+-            }
+-
+-            try {
+-                $process = new Process([
+-                    (string) config('backup.mysql_binary'),
+-                    '--defaults-extra-file='.$optionsFile,
+-                    '--default-character-set=utf8mb4',
+-                    $cfg['database'],
+-                ], null, null, $input, (float) config('backup.timeout'));
+-
+-                $process->run();
+-            } finally {
+-                fclose($input);
+-            }
+-
+-            if (! $process->isSuccessful()) {
+-                throw new BackupException('Impor database gagal: '.$this->lastError($process));
+-            }
+-        } finally {
+-            @unlink($optionsFile);
+-        }
+-    }
+-
+-    /**
+-     * Isi file opsi klien. Nilai dikutip & di-escape (backslash dan tanda kutip ganda)
+-     * supaya password berkarakter khusus (#, ", \) terbaca utuh. Newline ditolak
+-     * karena akan memecah baris opsi.
+-     *
+-     * TLS & verifikasi sertifikat dimatikan kecuali $cfg['ssl'] true. Opsi ditulis dengan awalan
+-     * `loose-`: klien MariaDB menerapkannya, sedangkan klien MySQL (Oracle) yang tidak mengenalnya
+-     * hanya memberi peringatan, bukan error.
+-     *
+-     * @param  array{host?: ?string, port?: mixed, socket?: ?string, username: string, password: string, ssl?: bool}  $cfg
+-     */
+-    public static function optionsFileContents(array $cfg): string
+-    {
+-        $lines = ['[client]'];
+-
+-        if (! empty($cfg['socket'])) {
+-            $lines[] = 'socket='.self::quote((string) $cfg['socket']);
+-        } else {
+-            $lines[] = 'host='.self::quote((string) ($cfg['host'] ?? '127.0.0.1'));
+-            $lines[] = 'port='.(int) ($cfg['port'] ?? 3306);
+-            $lines[] = 'protocol=TCP';
+-        }
+-
+-        $lines[] = 'user='.self::quote((string) $cfg['username']);
+-        $lines[] = 'password='.self::quote((string) $cfg['password']);
+-
+-        if (empty($cfg['ssl'])) {
+-            // Dua opsi, keduanya dengan awalan loose- (klien yang tidak mengenalnya hanya memberi
+-            // peringatan): skip-ssl mematikan TLS; ssl-verify-server-cert=0 mematikan verifikasi
+-            // sertifikat. Yang kedua yang menyelesaikan "self-signed certificate in certificate
+-            // chain" pada klien MariaDB baru yang memverifikasi secara default — terbukti
+-            // menggagalkan backup bila hanya skip-ssl yang dipasang.
+-            $lines[] = 'loose-ssl-verify-server-cert=0';
+-            $lines[] = 'loose-skip-ssl';
+-        }
+-
+-        return implode("\n", $lines)."\n";
+-    }
+-
+-    private static function quote(string $value): string
+-    {
+-        if (preg_match('/[\r\n\0]/', $value)) {
+-            throw new BackupException('Kredensial database memuat karakter yang tidak didukung (baris baru).');
+-        }
+-
+-        return '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $value).'"';
+-    }
+-
+-    /** @return array<string, mixed> */
+-    private function connectionConfig(): array
+-    {
+-        $name = config('database.default');
+-        $cfg = config("database.connections.{$name}");
+-
+-        if (! is_array($cfg) || ! in_array($cfg['driver'] ?? null, ['mysql', 'mariadb'], true)) {
+-            throw new BackupException(
+-                "Backup hanya mendukung database MySQL (koneksi aktif: {$name}). "
+-                .'Jalankan perintah ini di dalam container aplikasi.'
+-            );
+-        }
+-
+-        if (empty($cfg['database'])) {
+-            throw new BackupException('Nama database belum dikonfigurasi.');
+-        }
+-
+-        return $cfg;
+-    }
+-
+-    /** @param  array<string, mixed>  $cfg */
+-    private function writeOptionsFile(array $cfg): string
+-    {
+-        $path = tempnam(sys_get_temp_dir(), 'dbopt');
+-        if ($path === false) {
+-            throw new BackupException('Tidak bisa membuat file sementara untuk kredensial.');
+-        }
+-
+-        chmod($path, 0600); // tempnam sudah 0600; ditegaskan agar tidak bergantung umask
+-        file_put_contents($path, self::optionsFileContents([
+-            'host' => $cfg['host'] ?? null,
+-            'port' => $cfg['port'] ?? null,
+-            'socket' => $cfg['unix_socket'] ?? null, // nama kunci di config/database.php Laravel
+-            'username' => (string) ($cfg['username'] ?? ''),
+-            'password' => (string) ($cfg['password'] ?? ''),
+-            'ssl' => (bool) config('backup.db_ssl'),
+-        ]));
+-
+-        return $path;
+-    }
+-
+-    /**
+-     * mysqldump menulis "-- Dump completed" di baris akhir hanya bila SELURUH dump
+-     * selesai. Tanpa ini, dump terpotong (disk penuh, koneksi putus) bisa lolos
+-     * sebagai "backup berhasil" padahal tidak bisa dipulihkan.
+-     */
+-    private function assertDumpComplete(string $path): void
+-    {
+-        $size = is_file($path) ? filesize($path) : 0;
+-        if (! $size) {
+-            throw new BackupException('Dump database kosong.');
+-        }
+-
+-        $handle = fopen($path, 'rb');
+-        fseek($handle, max(0, $size - 2048));
+-        $tail = (string) stream_get_contents($handle);
+-        fclose($handle);
+-
+-        if (! str_contains($tail, 'Dump completed')) {
+-            throw new BackupException('Dump database tidak lengkap (penanda akhir dump tidak ditemukan).');
+-        }
+-    }
+-
+-    private function lastError(Process $process): string
+-    {
+-        // Baris peringatan ("Charset id ...", "[Warning] unknown option ...") hanyalah noise;
+-        // pesan kegagalan sebenarnya ada di baris non-peringatan.
+-        $lines = array_filter(
+-            array_map('trim', explode("\n", $process->getErrorOutput())),
+-            fn ($l) => $l !== '' && ! str_contains($l, 'Warning')
+-        );
+-
+-        $last = $lines ? end($lines) : 'tanpa pesan (kode keluar '.$process->getExitCode().')';
+-
+-        return mb_substr($last, 0, 300);
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/app/View/Components/BackupAlert.php b/src/app/View/Components/BackupAlert.php
+deleted file mode 100644
+index c0349b7..0000000
+--- a/src/app/View/Components/BackupAlert.php
++++ /dev/null
+@@ -1,31 +0,0 @@
+-<?php
+-
+-namespace App\View\Components;
+-
+-use App\Services\Backup\BackupService;
+-use Illuminate\View\Component;
+-use Illuminate\View\View;
+-
+-/**
+- * Banner masalah backup di dashboard Admin. Tidak menampilkan apa pun bila semuanya sehat,
+- * dan tidak pernah melempar error: dashboard tidak boleh rusak hanya karena folder backup bermasalah.
+- */
+-class BackupAlert extends Component
+-{
+-    /** @var list<array{level: string, message: string}> */
+-    public array $issues = [];
+-
+-    public function __construct(BackupService $backups)
+-    {
+-        try {
+-            $this->issues = $backups->issues();
+-        } catch (\Throwable) {
+-            $this->issues = [['level' => 'warning', 'message' => 'Status backup tidak bisa dibaca. Periksa folder backup.']];
+-        }
+-    }
+-
+-    public function render(): View
+-    {
+-        return view('components.backup-alert');
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/config/backup.php b/src/config/backup.php
+deleted file mode 100644
+index 1aa765a..0000000
+--- a/src/config/backup.php
++++ /dev/null
+@@ -1,99 +0,0 @@
+-<?php
+-
+-/*
+-|--------------------------------------------------------------------------
+-| Konfigurasi Backup (QA-012)
+-|--------------------------------------------------------------------------
+-|
+-| Satu paket backup = satu file .zip berisi:
+-|   - database.sql      : dump database penuh (SATU-SATUNYA bagian yang dipakai restore)
+-|   - storage-public/   : foto produk, bukti pembayaran & bukti penerimaan barang
+-|   - arsip-data.xlsx   : salinan BACA-SAJA untuk arsip (tidak bisa dipakai restore)
+-|   - manifest.json     : metadata + checksum untuk verifikasi keutuhan saat restore
+-|
+-*/
+-
+-return [
+-
+-    /*
+-     | Folder tujuan backup. Di Docker diarahkan ke volume bind (/backups) yang
+-     | berada DI LUAR volume database, sehingga `docker compose down -v` tidak
+-     | ikut menghapus backup. Folder ini TIDAK boleh berada di dalam public/.
+-     */
+-    'path' => env('BACKUP_PATH', storage_path('app/backups')),
+-
+-    /* Sumber file unggahan yang ikut di-backup, sekaligus tujuan saat restore. */
+-    'storage_source' => storage_path('app/public'),
+-
+-    /* Backup lebih tua dari ini dihapus otomatis — HANYA setelah backup baru berhasil. */
+-    'retention_days' => (int) env('BACKUP_RETENTION_DAYS', 14),
+-
+-    /* Berapa pun umurnya, sekian backup terbaru tidak pernah dihapus. */
+-    'keep_min' => 3,
+-
+-    /* Backup ditolak bila ruang disk kosong kurang dari ini (atau < 2x backup terbaru). */
+-    'min_free_mb' => (int) env('BACKUP_MIN_FREE_MB', 500),
+-
+-    /*
+-     | Zona waktu untuk nama file, tampilan, dan jadwal backup. Sengaja eksplisit
+-     | (tidak mengikuti config('app.timezone')) supaya "23:00 WIB" tetap benar
+-     | apa pun keputusan QA-008 nanti.
+-     */
+-    'timezone' => env('BACKUP_TIMEZONE', 'Asia/Jakarta'),
+-    'schedule_at' => env('BACKUP_SCHEDULE_AT', '23:00'),
+-
+-    /* Backup sukses terakhir lebih tua dari ini dianggap TERLAMBAT (peringatan di UI). */
+-    'stale_after_hours' => 26,
+-
+-    /* Penjadwal mencatat "detak" tiap menit; tanpa detak selama ini dianggap mati. */
+-    'scheduler_dead_after_minutes' => 5,
+-
+-    /* Peringatan di UI bila ruang disk kosong kurang dari ini (jauh sebelum backup ditolak di min_free_mb). */
+-    'disk_warn_mb' => (int) env('BACKUP_DISK_WARN_MB', 2048),
+-
+-    /* Batas waktu proses dump/restore (detik). */
+-    'timeout' => (int) env('BACKUP_TIMEOUT', 900),
+-
+-    /*
+-     | Pakai TLS saat dump/restore ke MySQL? Default TIDAK: database ada di jaringan internal
+-     | Docker (container `db`, tidak keluar dari komputer server), dan sertifikat bawaan MySQL
+-     | bersifat self-signed. Klien MariaDB versi baru (11.4+) menolak sertifikat semacam itu
+-     | ("TLS/SSL error: self-signed certificate in certificate chain") sehingga backup gagal.
+-     | Isi true HANYA bila database ada di server lain dan sertifikatnya sudah tepercaya.
+-     */
+-    'db_ssl' => (bool) env('BACKUP_DB_SSL', false),
+-
+-    /* Biner klien. Di container `app` (Debian) keduanya disediakan paket klien MariaDB. */
+-    'dump_binary' => env('BACKUP_DUMP_BINARY', 'mysqldump'),
+-    'mysql_binary' => env('BACKUP_MYSQL_BINARY', 'mysql'),
+-
+-    /*
+-     |--------------------------------------------------------------------------
+-     | Isi arsip Excel
+-     |--------------------------------------------------------------------------
+-     | ALLOWLIST eksplisit: tabel baru (mis. sessions, cache, password_reset_tokens)
+-     | tidak pernah bocor ke Excel tanpa disengaja. `columns` = null berarti semua
+-     | kolom; untuk `users` kolom password & remember_token SENGAJA tidak ikut.
+-     */
+-    'excel_tables' => [
+-        'users' => ['label' => 'Pengguna', 'columns' => ['id', 'name', 'email', 'role', 'is_active', 'created_at']],
+-        'categories' => ['label' => 'Kategori', 'columns' => null],
+-        'products' => ['label' => 'Produk', 'columns' => null],
+-        'product_units' => ['label' => 'Satuan Produk', 'columns' => null],
+-        'stock_movements' => ['label' => 'Pergerakan Stok', 'columns' => null],
+-        'transactions' => ['label' => 'Transaksi', 'columns' => null],
+-        'transaction_details' => ['label' => 'Detail Transaksi', 'columns' => null],
+-        'suppliers' => ['label' => 'Supplier', 'columns' => null],
+-        'purchase_orders' => ['label' => 'Purchase Order', 'columns' => null],
+-        'purchase_order_items' => ['label' => 'Item PO', 'columns' => null],
+-        'purchase_order_payments' => ['label' => 'Pembayaran PO', 'columns' => null],
+-        'purchase_order_receipts' => ['label' => 'Penerimaan PO', 'columns' => null],
+-        'sales_returns' => ['label' => 'Retur Penjualan', 'columns' => null],
+-        'sales_return_items' => ['label' => 'Item Retur Penjualan', 'columns' => null],
+-        'purchase_returns' => ['label' => 'Retur Pembelian', 'columns' => null],
+-        'purchase_return_items' => ['label' => 'Item Retur Pembelian', 'columns' => null],
+-        'purchase_return_receipts' => ['label' => 'Penerimaan Pengganti', 'columns' => null],
+-        'purchase_return_receipt_items' => ['label' => 'Item Penerimaan Pengganti', 'columns' => null],
+-    ],
+-
+-];
+\ No newline at end of file
+diff --git a/src/resources/views/admin/backup/index.blade.php b/src/resources/views/admin/backup/index.blade.php
+deleted file mode 100644
+index fd61c22..0000000
+--- a/src/resources/views/admin/backup/index.blade.php
++++ /dev/null
+@@ -1,125 +0,0 @@
+-@php
+-    use Illuminate\Support\Number;
+-
+-    $labelBadge = [
+-        'auto' => ['Otomatis', 'bg-gray-100 text-gray-700'],
+-        'manual' => ['Manual', 'bg-indigo-100 text-indigo-700'],
+-        'pra-restore' => ['Pengaman restore', 'bg-amber-100 text-amber-700'],
+-    ];
+-    $issueClass = [
+-        'danger' => 'bg-red-50 border-red-200 text-red-800',
+-        'warning' => 'bg-amber-50 border-amber-200 text-amber-800',
+-    ];
+-    $busy = $status['running'] || $status['pending_request'];
+-    $last = $status['last_success_at'];
+-@endphp
+-
+-<x-app-layout>
+-    <x-slot name="header">
+-        <h2 class="font-semibold text-xl text-gray-800 leading-tight">Backup Data</h2>
+-    </x-slot>
+-
+-    <div class="py-8">
+-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
+-            <x-alert />
+-
+-            @foreach ($issues as $issue)
+-                <div class="rounded-lg border px-4 py-3 text-sm {{ $issueClass[$issue['level']] }}">
+-                    {{ $issue['message'] }}
+-                </div>
+-            @endforeach
+-
+-            <!-- Status & aksi -->
+-            <div class="bg-white shadow-sm sm:rounded-lg p-5">
+-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+-                    <div>
+-                        <div class="text-xs text-gray-400">Backup sukses terakhir</div>
+-                        @if ($last)
+-                            <div class="text-sm font-semibold text-gray-900 mt-0.5">{{ $last->format('d M Y, H:i') }} WIB</div>
+-                            <div class="text-xs text-gray-500">{{ $last->copy()->locale('id')->diffForHumans() }}</div>
+-                        @else
+-                            <div class="text-sm font-semibold text-red-600 mt-0.5">Belum ada</div>
+-                        @endif
+-                    </div>
+-                    <div>
+-                        <div class="text-xs text-gray-400">Backup otomatis</div>
+-                        <div class="text-sm font-semibold text-gray-900 mt-0.5">Tiap hari pukul {{ $scheduleAt }} WIB</div>
+-                        <div class="text-xs text-gray-500">Disimpan {{ $retentionDays }} hari terakhir</div>
+-                    </div>
+-                    <div>
+-                        <div class="text-xs text-gray-400">Penjadwal</div>
+-                        @if ($status['scheduler_alive'])
+-                            <div class="text-sm font-semibold text-emerald-700 mt-0.5">Aktif</div>
+-                        @else
+-                            <div class="text-sm font-semibold text-red-600 mt-0.5">Tidak aktif</div>
+-                        @endif
+-                        <div class="text-xs text-gray-500">
+-                            {{ $status['scheduler_seen_at'] ? 'Terakhir aktif '.$status['scheduler_seen_at']->copy()->locale('id')->diffForHumans() : 'Belum pernah terdeteksi' }}
+-                        </div>
+-                    </div>
+-                    <div>
+-                        <div class="text-xs text-gray-400">Ruang disk tersisa</div>
+-                        <div class="text-sm font-semibold text-gray-900 mt-0.5">
+-                            {{ $status['free_bytes'] !== null ? Number::fileSize($status['free_bytes'], 1) : 'Tidak diketahui' }}
+-                        </div>
+-                    </div>
+-                </div>
+-
+-                <div class="mt-5 pt-5 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center gap-3">
+-                    <form method="POST" action="{{ route('admin.backup.store') }}">
+-                        @csrf
+-                        <button type="submit" @disabled($busy)
+-                                class="min-h-[44px] px-5 rounded-md text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed">
+-                            {{ $status['running'] ? 'Backup sedang berjalan...' : ($status['pending_request'] ? 'Menunggu penjadwal...' : 'Backup Sekarang') }}
+-                        </button>
+-                    </form>
+-                    <p class="text-xs text-gray-500">Backup dikerjakan di latar belakang dan biasanya selesai dalam 1–2 menit. Kasir tetap bisa bertransaksi selama backup berjalan.</p>
+-                </div>
+-            </div>
+-
+-            <!-- Daftar backup -->
+-            <div class="bg-white shadow-sm sm:rounded-lg">
+-                <div class="px-5 py-4 border-b border-gray-100">
+-                    <h3 class="font-semibold text-gray-900">Daftar backup</h3>
+-                </div>
+-
+-                <div class="divide-y divide-gray-100">
+-                    @forelse ($items as $item)
+-                        <div class="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+-                            <div class="min-w-0">
+-                                <div class="text-sm font-semibold text-gray-900">{{ $item['created_at']->format('d M Y, H:i') }} WIB</div>
+-                                <div class="text-xs text-gray-500 mt-0.5 break-all font-mono">{{ $item['name'] }}</div>
+-                                <div class="mt-1.5 flex items-center gap-2">
+-                                    <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold {{ $labelBadge[$item['label']][1] }}">{{ $labelBadge[$item['label']][0] }}</span>
+-                                    <span class="text-xs text-gray-500">{{ Number::fileSize($item['size'], 1) }}</span>
+-                                </div>
+-                            </div>
+-                            <a href="{{ route('admin.backup.download', $item['name']) }}"
+-                               class="inline-flex items-center justify-center min-h-[44px] px-4 rounded-md text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100">
+-                                Unduh
+-                            </a>
+-                        </div>
+-                    @empty
+-                        <div class="p-8 text-center text-sm text-gray-400">Belum ada backup. Tekan "Backup Sekarang" untuk membuat yang pertama.</div>
+-                    @endforelse
+-                </div>
+-            </div>
+-
+-            <!-- Panduan -->
+-            <div class="bg-white shadow-sm sm:rounded-lg p-5 space-y-3 text-sm text-gray-600">
+-                <h3 class="font-semibold text-gray-900">Penting diketahui</h3>
+-                <p><span class="font-medium text-gray-800">Simpan salinan di luar komputer toko.</span> Backup yang hanya ada di komputer yang sama ikut hilang bila disk rusak. Unduh backup terbaru secara berkala ke flashdisk atau komputer lain.</p>
+-                <p><span class="font-medium text-gray-800">Jaga kerahasiaan file backup.</span> Isinya seluruh data toko, termasuk data akun pengguna. Jangan dikirim lewat chat atau email yang tidak aman.</p>
+-                <p><span class="font-medium text-gray-800">Pemulihan hanya lewat terminal</span> oleh teknisi, karena menimpa seluruh data sekarang. Perintahnya:</p>
+-                <p class="font-mono text-xs bg-gray-50 border border-gray-200 rounded-md px-3 py-2 break-all">docker compose exec app php artisan backup:restore NAMA-FILE.zip</p>
+-            </div>
+-        </div>
+-    </div>
+-
+-    @if ($busy)
+-        <script>
+-            // Ada backup berjalan / menunggu: muat ulang berkala sampai selesai.
+-            setTimeout(function () { window.location.reload(); }, 8000);
+-        </script>
+-    @endif
+-</x-app-layout>
+\ No newline at end of file
+diff --git a/src/resources/views/admin/dashboard.blade.php b/src/resources/views/admin/dashboard.blade.php
+index bdfb402..f34ff76 100644
+--- a/src/resources/views/admin/dashboard.blade.php
++++ b/src/resources/views/admin/dashboard.blade.php
+@@ -7,20 +7,12 @@
+ 
+     @php
+         $rp = fn ($n) => 'Rp '.number_format($n, 0, ',', '.');
+-        $backup = $perhatian['backup'];
+-        $badgeBackup = [
+-            'berhasil' => 'bg-emerald-100 text-emerald-800',
+-            'lama' => 'bg-yellow-100 text-yellow-800',
+-            'gagal' => 'bg-red-100 text-red-800',
+-            'belum' => 'bg-red-100 text-red-800',
+-        ][$backup['status']];
+         $tautan = 'text-sm text-primary-700 underline whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded';
+     @endphp
+ 
+     <div class="py-8">
+         <div class="max-w-6xl mx-auto sm:px-6 lg:px-8 space-y-4">
+             <x-alert />
+-            <x-backup-alert />
+ 
+             <!-- Tiga angka HARI INI -->
+             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+@@ -65,20 +57,6 @@
+                             <a href="{{ route('admin.laporan.stok', ['status' => 'habis']) }}" class="{{ $tautan }}">Lihat &rsaquo;</a>
+                         </span>
+                     </li>
+-                    <li class="flex items-center justify-between gap-3 py-3">
+-                        <span class="text-gray-800">
+-                            Backup terakhir:
+-                            @if ($backup['waktu'])
+-                                {{ $backup['waktu']->copy()->locale('id')->translatedFormat('j M Y, H:i') }}
+-                            @else
+-                                belum ada
+-                            @endif
+-                        </span>
+-                        <span class="flex items-center gap-4">
+-                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold {{ $badgeBackup }}">{{ $backup['label'] }}</span>
+-                            <a href="{{ route('admin.backup.index') }}" class="{{ $tautan }}">Atur &rsaquo;</a>
+-                        </span>
+-                    </li>
+                 </ul>
+             </div>
+ 
+diff --git a/src/resources/views/components/backup-alert.blade.php b/src/resources/views/components/backup-alert.blade.php
+deleted file mode 100644
+index fa26995..0000000
+--- a/src/resources/views/components/backup-alert.blade.php
++++ /dev/null
+@@ -1,14 +0,0 @@
+-@if ($issues !== [])
+-    @php
+-        $hasDanger = collect($issues)->contains('level', 'danger');
+-    @endphp
+-    <div class="rounded-lg border px-4 py-3 text-sm {{ $hasDanger ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-800' }}">
+-        <p class="font-semibold mb-1">{{ $hasDanger ? 'Perhatian: data belum aman' : 'Perhatian: backup perlu diperiksa' }}</p>
+-        <ul class="list-disc list-inside space-y-0.5">
+-            @foreach ($issues as $issue)
+-                <li>{{ $issue['message'] }}</li>
+-            @endforeach
+-        </ul>
+-        <a href="{{ route('admin.backup.index') }}" class="inline-block mt-2 font-semibold underline">Buka halaman Backup</a>
+-    </div>
+-@endif
+\ No newline at end of file
+diff --git a/src/resources/views/layouts/partials/bottom-nav.blade.php b/src/resources/views/layouts/partials/bottom-nav.blade.php
+index 5a6ac47..69053a6 100644
+--- a/src/resources/views/layouts/partials/bottom-nav.blade.php
++++ b/src/resources/views/layouts/partials/bottom-nav.blade.php
+@@ -113,10 +113,6 @@ class="flex flex-col items-center justify-center gap-0.5 text-gray-500">
+                 <x-icon name="chart" />
+                 Laporan
+             </a>
+-            <a href="{{ route('admin.backup.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
+-                <x-icon name="archive" />
+-                Backup
+-            </a>
+         @endif
+ 
+         <p class="px-3 pt-3 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wider">Akun</p>
+diff --git a/src/resources/views/layouts/partials/sidebar.blade.php b/src/resources/views/layouts/partials/sidebar.blade.php
+index 99d2b02..04c487c 100644
+--- a/src/resources/views/layouts/partials/sidebar.blade.php
++++ b/src/resources/views/layouts/partials/sidebar.blade.php
+@@ -111,11 +111,6 @@ class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transi
+                 <x-icon name="chart" />
+                 Laporan
+             </a>
+-            <a href="{{ route('admin.backup.index') }}"
+-               class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition {{ $navLink('admin.backup', '', '')['classes'] }}">
+-                <x-icon name="archive" />
+-                Backup
+-            </a>
+         @endif
+     </nav>
+ 
+diff --git a/src/routes/console.php b/src/routes/console.php
+index d813ffe..3c9adf1 100644
+--- a/src/routes/console.php
++++ b/src/routes/console.php
+@@ -2,27 +2,7 @@
+ 
+ use Illuminate\Foundation\Inspiring;
+ use Illuminate\Support\Facades\Artisan;
+-use Illuminate\Support\Facades\Schedule;
+ 
+ Artisan::command('inspire', function () {
+     $this->comment(Inspiring::quote());
+ })->purpose('Display an inspiring quote');
+-
+-/*
+-|--------------------------------------------------------------------------
+-| Penjadwalan (QA-012) — dijalankan container `scheduler` (php artisan schedule:work)
+-|--------------------------------------------------------------------------
+-| Zona waktu eksplisit dari config('backup.timezone') supaya "23:00" selalu WIB,
+-| tidak bergantung zona waktu aplikasi/server (QA-008).
+-*/
+-
+-// Backup otomatis harian. Kegagalan tercatat di status backup (BackupService) & log.
+-Schedule::command('backup:run')
+-    ->dailyAt((string) config('backup.schedule_at'))
+-    ->timezone((string) config('backup.timezone'))
+-    ->withoutOverlapping(60);
+-
+-// Tiap menit: detak penjadwal + proses permintaan "Backup Sekarang" dari halaman Admin.
+-Schedule::command('backup:tick')
+-    ->everyMinute()
+-    ->withoutOverlapping(30);
+\ No newline at end of file
+diff --git a/src/routes/web.php b/src/routes/web.php
+index 7bcac4a..c1bb29a 100644
+--- a/src/routes/web.php
++++ b/src/routes/web.php
+@@ -1,6 +1,5 @@
+ <?php
+ 
+-use App\Http\Controllers\Admin\BackupController;
+ use App\Http\Controllers\Admin\LaporanController;
+ use App\Http\Controllers\Admin\DashboardController;
+ use App\Http\Controllers\Admin\PurchaseOrderController;
+@@ -122,16 +121,6 @@
+             Route::get('/{salesReturn}', [SalesReturnController::class, 'show'])->name('show');
+         });
+ 
+-        // Backup data (QA-012). Tidak ada route restore/hapus — sengaja, lihat BackupController.
+-        // Nama file di route dikunci ke pola backup agar tidak bisa dipakai membaca file lain.
+-        Route::prefix('backup')->name('backup.')->group(function () {
+-            Route::get('/', [BackupController::class, 'index'])->name('index');
+-            Route::post('/', [BackupController::class, 'store'])->middleware('throttle:6,1')->name('store');
+-            Route::get('/{name}/unduh', [BackupController::class, 'download'])
+-                ->where('name', 'backup-\d{8}-\d{6}-(auto|manual|pra-restore)\.zip')
+-                ->name('download');
+-        });
+-
+         // Manajemen User/Karyawan (§7.2 spesifikasi) — lihat UserController
+         // untuk alasan kenapa sengaja tidak ada route hapus permanen.
+         Route::resource('users', UserController::class)->only(['index', 'store', 'update']);
+diff --git a/src/tests/Feature/Admin/DashboardWireframeTest.php b/src/tests/Feature/Admin/DashboardWireframeTest.php
+index c405d85..f8f4829 100644
+--- a/src/tests/Feature/Admin/DashboardWireframeTest.php
++++ b/src/tests/Feature/Admin/DashboardWireframeTest.php
+@@ -8,12 +8,11 @@
+ use Carbon\Carbon;
+ use Illuminate\Foundation\Testing\RefreshDatabase;
+ use Illuminate\Support\Str;
+-use PHPUnit\Framework\Attributes\DataProvider;
+ use Tests\Support\BuildsRetailData;
+ use Tests\TestCase;
+ 
+ /**
+- * Dashboard Admin bentuk baru (sesuai wireframe): tiga angka HARI INI, "Perlu perhatian", grafik
++ * Dashboard Admin bentuk baru (sesuai wireframe): tiga angka HARI INI, "Perlu perhatian" (2 baris), grafik
+  * batang penjualan bersih 7 hari, dan 5 terlaris hari ini. Periode lain & rincian ada di Laporan.
+  *
+  * Kalender uji: "hari ini" = 14 Okt 2026 12:00. Angka ekspektasi dihitung tangan.
+@@ -25,8 +24,6 @@ class DashboardWireframeTest extends TestCase
+ 
+     private User $admin;
+ 
+-    private string $dirBackup;
+-
+     protected function setUp(): void
+     {
+         parent::setUp();
+@@ -34,19 +31,10 @@ protected function setUp(): void
+         Carbon::setTestNow(Carbon::parse('2026-10-14 12:00:00'));
+         $this->hindariIdUserPertama();
+         $this->admin = User::factory()->admin()->create();
+-
+-        // Folder backup sementara supaya test tidak menyentuh storage sungguhan.
+-        $this->dirBackup = sys_get_temp_dir().'/backup-uji-'.Str::random(8);
+-        mkdir($this->dirBackup, 0777, true);
+-        config(['backup.path' => $this->dirBackup]);
+     }
+ 
+     protected function tearDown(): void
+     {
+-        foreach (glob($this->dirBackup.'/*') ?: [] as $f) {
+-            @unlink($f);
+-        }
+-        @rmdir($this->dirBackup);
+         Carbon::setTestNow();
+ 
+         parent::tearDown();
+@@ -81,12 +69,12 @@ public function test_bagian_wireframe_tampil_dan_widget_lama_tidak_ada(): void
+         $res = $this->dash()->assertOk();
+ 
+         foreach (['Penjualan hari ini', 'Untung kotor hari ini', 'Transaksi hari ini', 'Perlu perhatian',
+-            'Retur ke supplier menunggu keputusan', 'Produk habis, perlu dibeli', 'Backup terakhir',
++            'Retur ke supplier menunggu keputusan', 'Produk habis, perlu dibeli',
+             'Penjualan 7 hari terakhir', '5 terlaris hari ini', 'sudah dikurangi retur', 'belum dikurangi biaya operasional'] as $teks) {
+             $res->assertSee($teks);
+         }
+ 
+-        foreach (['Tren Barang Masuk', 'Riwayat Transaksi Terbaru', 'Produk Stok Menipis', 'Tren Penjualan ('] as $lama) {
++        foreach (['Tren Barang Masuk', 'Riwayat Transaksi Terbaru', 'Produk Stok Menipis', 'Tren Penjualan (', 'Backup terakhir'] as $lama) {
+             $res->assertDontSee($lama);
+         }
+     }
+@@ -106,7 +94,6 @@ public function test_tautan_dashboard_menuju_halaman_yang_tepat(): void
+             route('kasir.riwayat'),
+             route('admin.retur-pembelian.index'),
+             route('admin.laporan.stok', ['status' => 'habis']),
+-            route('admin.backup.index'),
+             route('admin.laporan.ringkasan'),
+         ] as $url) {
+             $this->assertStringContainsString('href="'.$url.'"', $html, $url);
+@@ -204,49 +191,4 @@ public function test_tanpa_retur_dan_produk_habis_angkanya_nol(): void
+         $this->assertSame(0, $p['retur_supplier']);
+         $this->assertSame(0, $p['produk_habis']);
+     }
+-
+-    // ----------------------------------------------------------------- status backup
+-
+-    public static function kasusBackup(): array
+-    {
+-        // [jam lalu sukses, jam lalu gagal, status, label]. Batas basi = 26 jam (config backup.stale_after_hours).
+-        return [
+-            'belum pernah' => [null, null, 'belum', 'Belum ada'],
+-            'baru berhasil' => [2, null, 'berhasil', 'Berhasil'],
+-            'sudah lama' => [30, null, 'lama', 'Sudah lama'],
+-            'gagal setelah sukses' => [5, 1, 'gagal', 'Gagal'],
+-            'gagal lama, sukses baru' => [1, 5, 'berhasil', 'Berhasil'],
+-            'tepat di batas 26 jam masih berhasil' => [26, null, 'berhasil', 'Berhasil'],
+-        ];
+-    }
+-
+-    #[DataProvider('kasusBackup')]
+-    public function test_status_backup_diringkas_jadi_satu_kata(?int $jamSukses, ?int $jamGagal, string $status, string $label): void
+-    {
+-        $iso = fn (int $jam) => Carbon::now('Asia/Jakarta')->subHours($jam)->toIso8601String();
+-        $json = array_filter([
+-            'last_success_at' => $jamSukses !== null ? $iso($jamSukses) : null,
+-            'last_failure_at' => $jamGagal !== null ? $iso($jamGagal) : null,
+-        ]);
+-        if ($json !== []) {
+-            file_put_contents($this->dirBackup.'/status.json', json_encode($json));
+-        }
+-
+-        $res = $this->dash()->assertOk();
+-
+-        $this->assertSame($status, $res->viewData('perhatian')['backup']['status']);
+-        $res->assertSee($label);
+-    }
+-
+-    public function test_waktu_backup_terakhir_tampil_dalam_format_indonesia(): void
+-    {
+-        file_put_contents($this->dirBackup.'/status.json', json_encode(['last_success_at' => '2026-10-14T10:05:00+07:00']));
+-
+-        $this->dash()->assertOk()->assertSee('14 Okt 2026, 10:05');
+-    }
+-
+-    public function test_tanpa_backup_tampil_belum_ada(): void
+-    {
+-        $this->assertStringContainsString('Backup terakhir: belum ada', $this->teksHalaman($this->dash()->assertOk()->getContent()));
+-    }
+-}
+\ No newline at end of file
++}
+diff --git a/src/tests/Feature/Backup/AkunAwalTest.php b/src/tests/Feature/AkunAwalTest.php
+similarity index 99%
+rename from src/tests/Feature/Backup/AkunAwalTest.php
+rename to src/tests/Feature/AkunAwalTest.php
+index b0f5ed1..f8f57d5 100644
+--- a/src/tests/Feature/Backup/AkunAwalTest.php
++++ b/src/tests/Feature/AkunAwalTest.php
+@@ -1,6 +1,6 @@
+ <?php
+ 
+-namespace Tests\Feature\Backup;
++namespace Tests\Feature;
+ 
+ use App\Console\Commands\CreateAdminUser;
+ use App\Models\User;
+diff --git a/src/tests/Feature/Backup/BackupCommandTest.php b/src/tests/Feature/Backup/BackupCommandTest.php
+deleted file mode 100644
+index 0565c90..0000000
+--- a/src/tests/Feature/Backup/BackupCommandTest.php
++++ /dev/null
+@@ -1,200 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature\Backup;
+-
+-use Illuminate\Foundation\Testing\RefreshDatabase;
+-use Tests\Support\UsesBackupSandbox;
+-use Tests\TestCase;
+-
+-/** Perintah artisan backup:run / backup:list / backup:restore. */
+-class BackupCommandTest extends TestCase
+-{
+-    use RefreshDatabase;
+-    use UsesBackupSandbox;
+-
+-    private const CONFIRM = 'Ketik PULIHKAN (huruf besar) untuk melanjutkan';
+-
+-    protected function setUp(): void
+-    {
+-        parent::setUp();
+-        $this->setUpBackupSandbox();
+-    }
+-
+-    protected function tearDown(): void
+-    {
+-        // Jaring pengaman: mode maintenance yang tersangkut akan membuat SEMUA test HTTP berikutnya 503.
+-        $this->callArtisanUp();
+-        $this->tearDownBackupSandbox();
+-        parent::tearDown();
+-    }
+-
+-    private function callArtisanUp(): void
+-    {
+-        \Illuminate\Support\Facades\Artisan::call('up');
+-    }
+-
+-    private function makeBackup(): array
+-    {
+-        return $this->backups->create();
+-    }
+-
+-    // ---- backup:run ----
+-
+-    public function test_run_sukses_membuat_backup_otomatis(): void
+-    {
+-        $this->artisan('backup:run')
+-            ->expectsOutputToContain('Backup berhasil')
+-            ->assertExitCode(0);
+-
+-        $this->assertCount(1, $this->backups->list());
+-        $this->assertSame('auto', $this->backups->list()[0]['label']);
+-    }
+-
+-    public function test_run_manual_memberi_label_manual(): void
+-    {
+-        $this->artisan('backup:run', ['--manual' => true])->assertExitCode(0);
+-
+-        $this->assertSame('manual', $this->backups->list()[0]['label']);
+-    }
+-
+-    public function test_run_gagal_keluar_dengan_kode_1_dan_pesan_jelas(): void
+-    {
+-        $this->dumper->failDump = true;
+-
+-        $this->artisan('backup:run')
+-            ->expectsOutputToContain('Backup GAGAL: Dump database gagal')
+-            ->assertExitCode(1);
+-
+-        $this->assertSame([], $this->backups->list());
+-    }
+-
+-    // ---- backup:list ----
+-
+-    public function test_list_kosong_menyarankan_menjalankan_backup(): void
+-    {
+-        $this->artisan('backup:list')
+-            ->expectsOutputToContain('Belum ada backup')
+-            ->expectsOutputToContain('PERINGATAN')
+-            ->assertExitCode(0);
+-    }
+-
+-    public function test_list_menampilkan_backup_dan_status(): void
+-    {
+-        $info = $this->makeBackup();
+-
+-        $this->artisan('backup:list')
+-            ->expectsOutputToContain($info['name'])
+-            ->expectsOutputToContain('Backup sukses terakhir')
+-            ->doesntExpectOutputToContain('PERINGATAN')
+-            ->assertExitCode(0);
+-    }
+-
+-    // ---- backup:restore ----
+-
+-    public function test_restore_dibatalkan_bila_kata_konfirmasi_salah(): void
+-    {
+-        $info = $this->makeBackup();
+-
+-        $this->artisan('backup:restore', ['file' => $info['name']])
+-            ->expectsQuestion(self::CONFIRM, 'ya')
+-            ->expectsOutputToContain('Dibatalkan')
+-            ->assertExitCode(1);
+-
+-        $this->assertNotContains('restore', $this->dumper->calls, 'tidak ada yang boleh diubah');
+-        $this->assertFalse($this->app->isDownForMaintenance());
+-    }
+-
+-    public function test_restore_berjalan_bila_konfirmasi_benar_dan_maintenance_aktif_selama_proses(): void
+-    {
+-        $info = $this->makeBackup();
+-        $downDuringRestore = null;
+-        $this->dumper->onRestore[] = function () use (&$downDuringRestore) {
+-            $downDuringRestore = $this->app->isDownForMaintenance();
+-        };
+-
+-        $this->artisan('backup:restore', ['file' => $info['name']])
+-            ->expectsQuestion(self::CONFIRM, 'PULIHKAN')
+-            ->expectsOutputToContain('Restore berhasil')
+-            ->assertExitCode(0);
+-
+-        $this->assertTrue($downDuringRestore, 'web harus dikunci selama database diganti');
+-        $this->assertFalse($this->app->isDownForMaintenance(), 'maintenance harus dilepas setelah selesai');
+-        $this->assertContains('restore', $this->dumper->calls);
+-    }
+-
+-    public function test_restore_gagal_tetap_melepas_maintenance(): void
+-    {
+-        $info = $this->makeBackup();
+-        $this->dumper->failRestoreCalls = [1];
+-
+-        $this->artisan('backup:restore', ['file' => $info['name'], '--force' => true])
+-            ->expectsOutputToContain('Restore GAGAL')
+-            ->assertExitCode(1);
+-
+-        $this->assertFalse($this->app->isDownForMaintenance(), 'maintenance tidak boleh tersangkut');
+-    }
+-
+-    public function test_restore_force_melewati_konfirmasi(): void
+-    {
+-        $info = $this->makeBackup();
+-
+-        $this->artisan('backup:restore', ['file' => $info['name'], '--force' => true])
+-            ->expectsOutputToContain('Restore berhasil')
+-            ->assertExitCode(0);
+-    }
+-
+-    public function test_restore_non_interaktif_tanpa_force_ditolak(): void
+-    {
+-        $info = $this->makeBackup();
+-
+-        $this->artisan('backup:restore', ['file' => $info['name'], '--no-interaction' => true])
+-            ->expectsOutputToContain('membutuhkan opsi --force')
+-            ->assertExitCode(1);
+-
+-        $this->assertNotContains('restore', $this->dumper->calls);
+-    }
+-
+-    public function test_restore_file_tidak_ditemukan(): void
+-    {
+-        $this->artisan('backup:restore', ['file' => 'backup-20200101-000000-auto.zip', '--force' => true])
+-            ->expectsOutputToContain('File backup tidak ditemukan')
+-            ->assertExitCode(1);
+-    }
+-
+-    public function test_restore_menolak_nama_berbahaya_dan_file_bukan_zip(): void
+-    {
+-        file_put_contents($this->sandbox.'/rahasia.txt', 'x');
+-
+-        $this->artisan('backup:restore', ['file' => '../rahasia.txt', '--force' => true])->assertExitCode(1);
+-        $this->artisan('backup:restore', ['file' => $this->sandbox.'/rahasia.txt', '--force' => true])->assertExitCode(1);
+-        $this->assertSame([], $this->dumper->calls);
+-    }
+-
+-    public function test_restore_menolak_zip_rusak_sebelum_konfirmasi(): void
+-    {
+-        file_put_contents($this->sandbox.'/rusak.zip', 'bukan zip');
+-
+-        $this->artisan('backup:restore', ['file' => $this->sandbox.'/rusak.zip'])
+-            ->expectsOutputToContain('rusak atau bukan arsip zip')
+-            ->assertExitCode(1);
+-    }
+-
+-    public function test_restore_menerima_path_lengkap_ke_file_di_luar_folder_backup(): void
+-    {
+-        $info = $this->makeBackup();
+-        $copy = $this->sandbox.'/dari-flashdisk.zip';
+-        copy($info['path'], $copy);
+-
+-        $this->artisan('backup:restore', ['file' => $copy, '--force' => true])->assertExitCode(0);
+-    }
+-
+-    public function test_restore_tidak_melepas_maintenance_yang_sudah_menyala_sebelumnya(): void
+-    {
+-        $info = $this->makeBackup();
+-        $this->artisan('down')->assertExitCode(0);
+-
+-        $this->artisan('backup:restore', ['file' => $info['name'], '--force' => true])->assertExitCode(0);
+-
+-        $this->assertTrue($this->app->isDownForMaintenance(), 'maintenance yang dinyalakan operator tidak boleh dimatikan oleh restore');
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/tests/Feature/Backup/BackupOperationsTest.php b/src/tests/Feature/Backup/BackupOperationsTest.php
+deleted file mode 100644
+index 81bc170..0000000
+--- a/src/tests/Feature/Backup/BackupOperationsTest.php
++++ /dev/null
+@@ -1,210 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature\Backup;
+-
+-use App\Services\Backup\BackupService;
+-use Carbon\Carbon;
+-use Illuminate\Foundation\Testing\RefreshDatabase;
+-use Tests\Support\UsesBackupSandbox;
+-use Tests\TestCase;
+-
+-/** Status berjalan, permintaan manual, detak penjadwal, dan daftar masalah (issues). */
+-class BackupOperationsTest extends TestCase
+-{
+-    use RefreshDatabase;
+-    use UsesBackupSandbox;
+-
+-    protected function setUp(): void
+-    {
+-        parent::setUp();
+-        $this->setUpBackupSandbox();
+-        config(['backup.disk_warn_mb' => 0]); // jangan bergantung ruang disk mesin penguji
+-    }
+-
+-    protected function tearDown(): void
+-    {
+-        $this->tearDownBackupSandbox();
+-        parent::tearDown();
+-    }
+-
+-    private function nowIsWib(string $wallClock): void
+-    {
+-        Carbon::setTestNow(Carbon::parse($wallClock, 'Asia/Jakarta'));
+-    }
+-
+-    private function holdLock()
+-    {
+-        $h = fopen($this->backupDir.'/.lock', 'c');
+-        flock($h, LOCK_EX);
+-
+-        return $h;
+-    }
+-
+-    // ---- isRunning ----
+-
+-    public function test_is_running_mengikuti_kunci(): void
+-    {
+-        $this->assertFalse($this->backups->isRunning());
+-
+-        $h = $this->holdLock();
+-        $this->assertTrue($this->backups->isRunning());
+-
+-        flock($h, LOCK_UN);
+-        fclose($h);
+-        $this->assertFalse($this->backups->isRunning());
+-    }
+-
+-    public function test_is_running_false_dan_tidak_error_bila_folder_belum_ada(): void
+-    {
+-        config(['backup.path' => $this->sandbox.'/belum-ada']);
+-
+-        $this->assertFalse($this->backups->isRunning());
+-        $this->assertDirectoryDoesNotExist($this->sandbox.'/belum-ada', 'membaca status tidak boleh membuat folder');
+-    }
+-
+-    // ---- permintaan manual ----
+-
+-    public function test_request_run_membuat_permintaan_dan_menolak_duplikat(): void
+-    {
+-        $this->nowIsWib('2026-10-10 09:00:00');
+-
+-        $this->assertSame(BackupService::REQUEST_QUEUED, $this->backups->requestRun(7));
+-        $this->assertSame(BackupService::REQUEST_ALREADY_PENDING, $this->backups->requestRun(8));
+-
+-        $pending = $this->backups->pendingRequest();
+-        $this->assertSame(7, $pending['requested_by'], 'permintaan pertama yang tercatat');
+-        $this->assertSame('2026-10-10T09:00:00+07:00', $pending['requested_at']);
+-    }
+-
+-    public function test_request_run_ditolak_saat_backup_sedang_berjalan(): void
+-    {
+-        $h = $this->holdLock();
+-
+-        $this->assertSame(BackupService::REQUEST_RUNNING, $this->backups->requestRun(1));
+-        $this->assertNull($this->backups->pendingRequest(), 'tidak ada antrean yang tersisa');
+-
+-        flock($h, LOCK_UN);
+-        fclose($h);
+-    }
+-
+-    public function test_consume_request_mengambil_sekali_lalu_habis(): void
+-    {
+-        $this->backups->requestRun(5);
+-
+-        $first = $this->backups->consumeRequest();
+-        $second = $this->backups->consumeRequest();
+-
+-        $this->assertSame(5, $first['requested_by']);
+-        $this->assertNull($second);
+-        $this->assertNull($this->backups->pendingRequest());
+-        $this->assertSame([], glob($this->backupDir.'/run-requested*'), 'tidak ada file sisa');
+-    }
+-
+-    public function test_file_penanda_tidak_muncul_di_daftar_backup(): void
+-    {
+-        $this->backups->requestRun(1);
+-        $this->backups->recordHeartbeat();
+-
+-        $this->assertSame([], $this->backups->list());
+-    }
+-
+-    // ---- detak ----
+-
+-    public function test_detak_penjadwal_dianggap_mati_setelah_lima_menit(): void
+-    {
+-        $this->nowIsWib('2026-10-10 09:00:00');
+-        $this->assertFalse($this->backups->schedulerAlive(), 'belum pernah ada detak');
+-        $this->assertNull($this->backups->heartbeatAt());
+-
+-        $this->backups->recordHeartbeat();
+-        $this->assertTrue($this->backups->schedulerAlive());
+-
+-        $this->nowIsWib('2026-10-10 09:04:59');
+-        $this->assertTrue($this->backups->schedulerAlive());
+-
+-        $this->nowIsWib('2026-10-10 09:05:01');
+-        $this->assertFalse($this->backups->schedulerAlive());
+-    }
+-
+-    // ---- issues ----
+-
+-    public function test_tanpa_backup_dan_tanpa_detak_dilaporkan_bermasalah_terparah_dulu(): void
+-    {
+-        $issues = $this->backups->issues();
+-
+-        $this->assertSame('danger', $issues[0]['level']);
+-        $this->assertStringContainsString('Belum ada backup', $issues[0]['message']);
+-        $this->assertSame('warning', end($issues)['level']);
+-        $this->assertStringContainsString('Penjadwal tidak aktif', end($issues)['message']);
+-    }
+-
+-    public function test_kondisi_sehat_tidak_menghasilkan_masalah(): void
+-    {
+-        $this->backups->create();
+-        $this->backups->recordHeartbeat();
+-
+-        $this->assertSame([], $this->backups->issues());
+-    }
+-
+-    public function test_backup_terlalu_lama_dilaporkan_dalam_bahasa_indonesia(): void
+-    {
+-        $this->nowIsWib('2026-10-10 12:00:00');
+-        $this->backups->create();
+-        $this->nowIsWib('2026-10-12 12:00:00');
+-        $this->backups->recordHeartbeat();
+-
+-        $issues = $this->backups->issues();
+-
+-        $this->assertCount(1, $issues);
+-        $this->assertStringContainsString('lebih dari 26 jam', $issues[0]['message']);
+-        $this->assertStringContainsString('2 hari yang lalu', $issues[0]['message']);
+-    }
+-
+-    public function test_kegagalan_terakhir_dilaporkan_dan_hilang_setelah_sukses(): void
+-    {
+-        $this->backups->recordHeartbeat();
+-        $this->dumper->failDump = true;
+-        try {
+-            $this->backups->create();
+-        } catch (\Throwable) {
+-        }
+-
+-        $messages = array_column($this->backups->issues(), 'message');
+-        $this->assertTrue((bool) array_filter($messages, fn ($m) => str_contains($m, 'GAGAL') && str_contains($m, 'simulasi kegagalan')));
+-
+-        $this->dumper->failDump = false;
+-        $this->backups->create();
+-        $this->assertSame([], $this->backups->issues(), 'sukses menghapus catatan gagal');
+-    }
+-
+-    public function test_disk_hampir_penuh_dilaporkan_sebagai_peringatan(): void
+-    {
+-        $this->backups->create();
+-        $this->backups->recordHeartbeat();
+-        config(['backup.disk_warn_mb' => 999_999_999]);
+-
+-        $issues = $this->backups->issues();
+-
+-        $this->assertCount(1, $issues);
+-        $this->assertSame('warning', $issues[0]['level']);
+-        $this->assertStringContainsString('hampir habis', $issues[0]['message']);
+-    }
+-
+-    public function test_peringatan_excel_pada_backup_terakhir_dilaporkan(): void
+-    {
+-        $this->app->instance(\App\Services\Backup\ExcelArchive::class, new class extends \App\Services\Backup\ExcelArchive {
+-            public function write(string $path, \DateTimeInterface $createdAt): array
+-            {
+-                throw new \RuntimeException('boom');
+-            }
+-        });
+-        $service = $this->app->make(BackupService::class);
+-        $service->create();
+-        $service->recordHeartbeat();
+-
+-        $issues = $service->issues();
+-
+-        $this->assertCount(1, $issues);
+-        $this->assertStringContainsString('peringatan', $issues[0]['message']);
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/tests/Feature/Backup/BackupPageTest.php b/src/tests/Feature/Backup/BackupPageTest.php
+deleted file mode 100644
+index a853cdc..0000000
+--- a/src/tests/Feature/Backup/BackupPageTest.php
++++ /dev/null
+@@ -1,281 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature\Backup;
+-
+-use App\Models\User;
+-use Carbon\Carbon;
+-use Illuminate\Foundation\Testing\RefreshDatabase;
+-use Illuminate\Support\Facades\Log;
+-use Tests\Support\UsesBackupSandbox;
+-use Tests\TestCase;
+-
+-/** Halaman Admin → Backup: hak akses, tampilan, permintaan manual, unduhan, dan banner dashboard. */
+-class BackupPageTest extends TestCase
+-{
+-    use RefreshDatabase;
+-    use UsesBackupSandbox;
+-
+-    private const NAMA_SAH = 'backup-20261010-233000-auto.zip';
+-
+-    protected function setUp(): void
+-    {
+-        parent::setUp();
+-        $this->setUpBackupSandbox();
+-        config(['backup.disk_warn_mb' => 0]);
+-    }
+-
+-    protected function tearDown(): void
+-    {
+-        $this->tearDownBackupSandbox();
+-        parent::tearDown();
+-    }
+-
+-    private function admin(): User
+-    {
+-        return User::factory()->admin()->create();
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Hak akses
+-    // ------------------------------------------------------------------
+-
+-    public function test_tamu_diarahkan_ke_login(): void
+-    {
+-        $this->get(route('admin.backup.index'))->assertRedirect(route('login'));
+-        $this->post(route('admin.backup.store'))->assertRedirect(route('login'));
+-        $this->get(route('admin.backup.download', self::NAMA_SAH))->assertRedirect(route('login'));
+-    }
+-
+-    public function test_kasir_dan_gudang_ditolak_di_semua_route(): void
+-    {
+-        $info = $this->backups->create();
+-
+-        foreach ([User::factory()->kasir()->create(), User::factory()->gudang()->create()] as $user) {
+-            $this->actingAs($user)->get(route('admin.backup.index'))->assertForbidden();
+-            $this->actingAs($user)->post(route('admin.backup.store'))->assertForbidden();
+-            $this->actingAs($user)->get(route('admin.backup.download', $info['name']))->assertForbidden();
+-        }
+-
+-        $this->assertNull($this->backups->pendingRequest(), 'permintaan dari non-admin tidak boleh masuk antrean');
+-    }
+-
+-    public function test_menu_backup_hanya_tampil_untuk_admin(): void
+-    {
+-        $this->actingAs($this->admin())->get(route('admin.dashboard'))->assertSee(route('admin.backup.index'), false);
+-
+-        $this->actingAs(User::factory()->kasir()->create())->get(route('kasir.pos'))
+-            ->assertOk()
+-            ->assertDontSee(route('admin.backup.index'), false);
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Tampilan
+-    // ------------------------------------------------------------------
+-
+-    public function test_halaman_menampilkan_daftar_status_dan_tombol(): void
+-    {
+-        Carbon::setTestNow(Carbon::parse('2026-10-10 23:30:00', 'Asia/Jakarta'));
+-        $info = $this->backups->create();
+-        $this->backups->recordHeartbeat();
+-
+-        $this->actingAs($this->admin())->get(route('admin.backup.index'))
+-            ->assertOk()
+-            ->assertSee('Backup Sekarang')
+-            ->assertSee($info['name'])
+-            ->assertSee('10 Oct 2026, 23:30 WIB')
+-            ->assertSee('Tiap hari pukul 23:00 WIB')
+-            ->assertSee('Aktif')
+-            ->assertSee(route('admin.backup.download', $info['name']), false)
+-            ->assertDontSee('Belum ada backup sama sekali');
+-    }
+-
+-    public function test_halaman_tanpa_backup_menampilkan_peringatan_dan_tidak_error(): void
+-    {
+-        $this->actingAs($this->admin())->get(route('admin.backup.index'))
+-            ->assertOk()
+-            ->assertSee('Belum ada backup sama sekali')
+-            ->assertSee('Penjadwal tidak aktif');
+-    }
+-
+-    public function test_halaman_tetap_terbuka_walau_folder_backup_tidak_ada(): void
+-    {
+-        config(['backup.path' => $this->sandbox.'/tidak-ada']);
+-
+-        $this->actingAs($this->admin())->get(route('admin.backup.index'))
+-            ->assertOk()
+-            ->assertSee('Belum ada backup');
+-    }
+-
+-    public function test_nama_file_di_halaman_tidak_bisa_menyisipkan_html(): void
+-    {
+-        // Nama sah hanya berpola ketat, tetapi pastikan keluaran tetap di-escape.
+-        $this->touchBackup('20261010-233000');
+-
+-        $html = $this->actingAs($this->admin())->get(route('admin.backup.index'))->getContent();
+-
+-        $this->assertStringNotContainsString('<script>alert', $html);
+-        $this->assertStringContainsString('backup-20261010-233000-auto.zip', $html);
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Backup Sekarang
+-    // ------------------------------------------------------------------
+-
+-    public function test_backup_sekarang_menaruh_permintaan_bukan_menjalankan_dump(): void
+-    {
+-        $admin = $this->admin();
+-
+-        $this->actingAs($admin)->post(route('admin.backup.store'))
+-            ->assertRedirect()
+-            ->assertSessionHas('success');
+-
+-        $this->assertSame($admin->id, $this->backups->pendingRequest()['requested_by']);
+-        $this->assertSame([], $this->dumper->calls, 'dump TIDAK boleh berjalan di dalam request web');
+-    }
+-
+-    public function test_klik_ganda_tidak_membuat_dua_permintaan(): void
+-    {
+-        $admin = $this->admin();
+-
+-        $this->actingAs($admin)->post(route('admin.backup.store'));
+-        $second = $this->actingAs($admin)->post(route('admin.backup.store'));
+-
+-        $second->assertSessionHas('success', fn ($m) => str_contains($m, 'sudah dalam antrean'));
+-        $this->assertCount(1, glob($this->backupDir.'/run-requested*'));
+-    }
+-
+-    public function test_saat_backup_berjalan_permintaan_ditolak_dengan_pesan_jelas(): void
+-    {
+-        $h = fopen($this->backupDir.'/.lock', 'c');
+-        flock($h, LOCK_EX);
+-
+-        $this->actingAs($this->admin())->post(route('admin.backup.store'))
+-            ->assertSessionHas('success', fn ($m) => str_contains($m, 'sedang berjalan'));
+-        $this->assertNull($this->backups->pendingRequest());
+-
+-        $this->actingAs($this->admin())->get(route('admin.backup.index'))
+-            ->assertSee('Backup sedang berjalan...')
+-            ->assertSee('window.location.reload', false);
+-
+-        flock($h, LOCK_UN);
+-        fclose($h);
+-    }
+-
+-    public function test_tombol_nonaktif_dan_halaman_memuat_ulang_saat_menunggu_penjadwal(): void
+-    {
+-        $this->backups->requestRun(1);
+-
+-        $this->actingAs($this->admin())->get(route('admin.backup.index'))
+-            ->assertSee('Menunggu penjadwal...')
+-            ->assertSee('disabled', false)
+-            ->assertSee('window.location.reload', false);
+-    }
+-
+-    public function test_folder_bermasalah_ditampilkan_sebagai_pesan_bukan_error_500(): void
+-    {
+-        config(['backup.path' => '/proc/tidak-bisa-ditulis']);
+-
+-        $this->actingAs($this->admin())->post(route('admin.backup.store'))
+-            ->assertRedirect()
+-            ->assertSessionHas('error', fn ($m) => str_contains($m, 'Folder backup'));
+-    }
+-
+-    public function test_permintaan_dibatasi_enam_kali_per_menit(): void
+-    {
+-        $admin = $this->admin();
+-
+-        foreach (range(1, 6) as $i) {
+-            $this->actingAs($admin)->post(route('admin.backup.store'))->assertRedirect();
+-        }
+-
+-        $this->actingAs($admin)->post(route('admin.backup.store'))->assertStatus(429);
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Unduh
+-    // ------------------------------------------------------------------
+-
+-    public function test_admin_mengunduh_backup_dengan_header_aman(): void
+-    {
+-        $info = $this->backups->create();
+-        Log::spy();
+-
+-        $response = $this->actingAs($this->admin())->get(route('admin.backup.download', $info['name']));
+-
+-        $response->assertOk()
+-            ->assertHeader('Content-Type', 'application/zip')
+-            ->assertHeader('X-Content-Type-Options', 'nosniff');
+-        $this->assertStringContainsString('attachment; filename=', $response->headers->get('Content-Disposition'));
+-        $this->assertStringContainsString($info['name'], $response->headers->get('Content-Disposition'));
+-        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+-        $this->assertSame(file_get_contents($info['path']), $response->streamedContent() ?: file_get_contents($response->getFile()->getPathname()));
+-
+-        Log::shouldHaveReceived('info')->withArgs(fn ($msg, $ctx) => $msg === 'Backup diunduh' && $ctx['file'] === $info['name']);
+-    }
+-
+-    public function test_unduh_file_yang_tidak_ada_404(): void
+-    {
+-        $this->actingAs($this->admin())->get(route('admin.backup.download', self::NAMA_SAH))->assertNotFound();
+-    }
+-
+-    public function test_unduh_menolak_nama_berbahaya(): void
+-    {
+-        file_put_contents($this->sandbox.'/rahasia.txt', 'RAHASIA');
+-        $this->touchBackup('20261010-233000');
+-        $admin = $this->admin();
+-
+-        foreach ([
+-            '..%2Frahasia.txt',
+-            '..%2F..%2Fetc%2Fpasswd',
+-            'backup-20261010-233000-auto.zip%2F..%2F..%2Frahasia.txt',
+-            'backup-20261010-233000-hack.zip',
+-            'backup-20261010-233000-auto.zip.php',
+-            '.lock',
+-            'status.json',
+-            'scheduler-heartbeat',
+-        ] as $name) {
+-            $response = $this->actingAs($admin)->get('/admin/backup/'.$name.'/unduh');
+-            $response->assertNotFound();
+-            $this->assertStringNotContainsString('RAHASIA', (string) $response->getContent());
+-        }
+-    }
+-
+-    public function test_unduh_menolak_symlink_ke_file_lain(): void
+-    {
+-        file_put_contents($this->sandbox.'/rahasia.txt', 'RAHASIA');
+-        symlink($this->sandbox.'/rahasia.txt', $this->backupDir.'/'.self::NAMA_SAH);
+-
+-        $this->actingAs($this->admin())->get(route('admin.backup.download', self::NAMA_SAH))->assertNotFound();
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Banner dashboard
+-    // ------------------------------------------------------------------
+-
+-    public function test_dashboard_admin_menampilkan_banner_bila_ada_masalah(): void
+-    {
+-        $this->actingAs($this->admin())->get(route('admin.dashboard'))
+-            ->assertOk()
+-            ->assertSee('Perhatian: data belum aman')
+-            ->assertSee('Belum ada backup sama sekali')
+-            ->assertSee(route('admin.backup.index'), false);
+-    }
+-
+-    public function test_dashboard_admin_tanpa_banner_bila_semua_sehat(): void
+-    {
+-        $this->backups->create();
+-        $this->backups->recordHeartbeat();
+-
+-        $this->actingAs($this->admin())->get(route('admin.dashboard'))
+-            ->assertOk()
+-            ->assertDontSee('Perhatian: data belum aman')
+-            ->assertDontSee('Perhatian: backup perlu diperiksa');
+-    }
+-
+-    public function test_dashboard_tetap_terbuka_walau_folder_backup_rusak(): void
+-    {
+-        config(['backup.path' => '/proc/tidak-bisa-ditulis']);
+-
+-        $this->actingAs($this->admin())->get(route('admin.dashboard'))->assertOk();
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/tests/Feature/Backup/BackupServiceTest.php b/src/tests/Feature/Backup/BackupServiceTest.php
+deleted file mode 100644
+index ed57aa0..0000000
+--- a/src/tests/Feature/Backup/BackupServiceTest.php
++++ /dev/null
+@@ -1,698 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature\Backup;
+-
+-use App\Models\User;
+-use App\Services\Backup\BackupException;
+-use App\Services\Backup\BackupService;
+-use App\Services\Backup\ExcelArchive;
+-use Carbon\Carbon;
+-use Illuminate\Foundation\Testing\RefreshDatabase;
+-use Illuminate\Support\Facades\DB;
+-use PHPUnit\Framework\Attributes\DataProvider;
+-use Tests\Support\BuildsRetailData;
+-use Tests\Support\UsesBackupSandbox;
+-use Tests\TestCase;
+-use ZipArchive;
+-
+-/**
+- * QA-012 — paket backup: pembuatan, arsip Excel, daftar/retensi/status, verifikasi, restore.
+- * Memakai FakeDatabaseDumper (SQLite); dump/restore MySQL nyata diuji di MysqlRoundTripTest.
+- */
+-class BackupServiceTest extends TestCase
+-{
+-    use BuildsRetailData;
+-    use RefreshDatabase;
+-    use UsesBackupSandbox;
+-
+-    protected function setUp(): void
+-    {
+-        parent::setUp();
+-        $this->setUpBackupSandbox();
+-    }
+-
+-    protected function tearDown(): void
+-    {
+-        $this->tearDownBackupSandbox();
+-        parent::tearDown();
+-    }
+-
+-    /**
+-     * Carbon::setTestNow() mengabaikan argumen zona waktu kedua, jadi waktu WIB harus
+-     * di-parse eksplisit. (Tanpa ini "12:00" terbaca UTC dan batas retensi bergeser 7 jam.)
+-     */
+-    private function nowIsWib(string $wallClock): void
+-    {
+-        Carbon::setTestNow(Carbon::parse($wallClock, 'Asia/Jakarta'));
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Pembuatan paket
+-    // ------------------------------------------------------------------
+-
+-    public function test_membuat_paket_zip_lengkap_dengan_nama_berzona_waktu_wib(): void
+-    {
+-        // 16:30 UTC = 23:30 WIB. Zona waktu aplikasi (UTC, QA-008) tidak boleh memengaruhi nama file.
+-        Carbon::setTestNow('2026-10-10 16:30:00 UTC');
+-        $this->putUpload('products/a.jpg', 'JPG');
+-        $this->putUpload('purchase-payments/p.png', 'PNG');
+-        $this->putUpload('.gitignore', '*');
+-
+-        $info = $this->backups->create();
+-
+-        $this->assertSame('backup-20261010-233000-auto.zip', $info['name']);
+-        $this->assertSame([
+-            'arsip-data.xlsx',
+-            'database.sql',
+-            'manifest.json',
+-            'storage-public/products/a.jpg',
+-            'storage-public/purchase-payments/p.png',
+-        ], $this->zipEntries($info['path']));
+-        $this->assertSame(2, $info['storage_files']);
+-    }
+-
+-    public function test_dua_backup_berlabel_sama_dalam_detik_yang_sama_tidak_bentrok(): void
+-    {
+-        Carbon::setTestNow('2026-10-10 16:30:00 UTC');   // waktu dibekukan: detik identik
+-
+-        $a = $this->backups->create('manual');
+-        $b = $this->backups->create('manual');
+-        $c = $this->backups->create('manual');
+-
+-        $this->assertSame('backup-20261010-233000-manual.zip', $a['name']);
+-        $this->assertSame('backup-20261010-233001-manual.zip', $b['name']);
+-        $this->assertSame('backup-20261010-233002-manual.zip', $c['name']);
+-        $this->assertCount(3, $this->backups->list());
+-        $this->assertNull($this->backups->status()['last_error'], 'bukan kegagalan');
+-        $this->assertSame('2026-10-10T23:30:00+07:00', $this->manifestOf($b['path'])['created_at'], 'manifest mencatat waktu sebenarnya');
+-    }
+-
+-    public function test_manifest_cocok_dengan_isi_paket(): void
+-    {
+-        Carbon::setTestNow('2026-10-10 16:30:00 UTC');
+-        $this->putUpload('products/a.jpg', 'JPG');
+-
+-        $info = $this->backups->create('manual');
+-        $manifest = $this->manifestOf($info['path']);
+-
+-        $this->assertSame('manual', $manifest['label']);
+-        $this->assertSame('2026-10-10T23:30:00+07:00', $manifest['created_at']);
+-        $this->assertSame(hash('sha256', $this->zipRead($info['path'], 'database.sql')), $manifest['files']['database.sql']['sha256']);
+-        $this->assertSame(1, $manifest['storage']['files']);
+-        $this->assertSame(3, $manifest['storage']['bytes']);
+-        $this->assertGreaterThan(0, $manifest['database']['tables']);
+-        $this->assertSame([], $manifest['warnings']);
+-    }
+-
+-    public function test_tidak_menyisakan_folder_kerja_dan_status_sukses_tercatat(): void
+-    {
+-        $info = $this->backups->create();
+-
+-        $files = $this->backupDirFiles();
+-        $this->assertContains($info['name'], $files);
+-        $this->assertSame([], array_values(array_filter($files, fn ($f) => str_starts_with($f, '.tmp-'))));
+-
+-        $status = $this->backups->status();
+-        $this->assertNotNull($status['last_success_at']);
+-        $this->assertNull($status['last_error']);
+-        $this->assertFalse($status['stale']);
+-    }
+-
+-    public function test_label_tidak_dikenal_ditolak(): void
+-    {
+-        $this->expectException(\InvalidArgumentException::class);
+-
+-        $this->backups->create('../../x');
+-    }
+-
+-    public function test_dump_gagal_tidak_meninggalkan_apa_pun_dan_backup_lama_aman(): void
+-    {
+-        $good = $this->backups->create();
+-        $this->dumper->failDump = true;
+-
+-        try {
+-            Carbon::setTestNow(now()->addMinute());
+-            $this->backups->create();
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('Dump database gagal', $e->getMessage());
+-        }
+-
+-        $this->assertCount(1, $this->backups->list());
+-        $this->assertSame($good['name'], $this->backups->list()[0]['name']);
+-        $this->assertSame([], array_values(array_filter($this->backupDirFiles(), fn ($f) => str_starts_with($f, '.tmp-'))));
+-
+-        $status = $this->backups->status();
+-        $this->assertStringContainsString('Dump database gagal', $status['last_error']);
+-        $this->assertNotNull($status['last_failure_at']);
+-        $this->assertNotNull($status['last_success_at'], 'riwayat sukses terakhir tidak boleh hilang');
+-    }
+-
+-    public function test_dump_kosong_ditolak(): void
+-    {
+-        $this->dumper->fixedContent = '';
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('Dump database kosong');
+-
+-        $this->backups->create();
+-    }
+-
+-    public function test_kegagalan_excel_tidak_menggagalkan_backup_tetapi_diberi_peringatan(): void
+-    {
+-        $this->app->instance(ExcelArchive::class, new class extends ExcelArchive {
+-            public function write(string $path, \DateTimeInterface $createdAt): array
+-            {
+-                throw new \RuntimeException('boom');
+-            }
+-        });
+-
+-        $info = $this->app->make(BackupService::class)->create();
+-
+-        $this->assertNotContains('arsip-data.xlsx', $this->zipEntries($info['path']));
+-        $this->assertStringContainsString('Excel', $info['warnings'][0]);
+-        $manifest = $this->manifestOf($info['path']);
+-        $this->assertNull($manifest['files']['arsip-data.xlsx']);
+-        $this->assertNotEmpty($manifest['warnings']);
+-    }
+-
+-    public function test_ruang_disk_kurang_menolak_sebelum_dump_dimulai(): void
+-    {
+-        config(['backup.min_free_mb' => 999_999_999_999]);
+-
+-        try {
+-            $this->backups->create();
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('Ruang disk tidak cukup', $e->getMessage());
+-        }
+-
+-        $this->assertSame([], $this->dumper->calls, 'dump tidak boleh dimulai bila disk tidak cukup');
+-    }
+-
+-    public function test_backup_bersamaan_ditolak_oleh_kunci(): void
+-    {
+-        $holder = fopen($this->backupDir.'/.lock', 'c');
+-        flock($holder, LOCK_EX);
+-
+-        try {
+-            $this->backups->create();
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('sedang berjalan', $e->getMessage());
+-        }
+-
+-        flock($holder, LOCK_UN);
+-        fclose($holder);
+-
+-        $this->assertNotEmpty($this->backups->create()['name'], 'setelah kunci dilepas backup harus bisa jalan');
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Arsip Excel
+-    // ------------------------------------------------------------------
+-
+-    public function test_arsip_excel_memuat_data_dan_tanpa_kolom_sensitif(): void
+-    {
+-        $user = User::forceCreate([
+-            'name' => 'Budi Admin', 'email' => 'budi@toko.test', 'role' => 'admin',
+-            'password' => bcrypt('rahasia-banget'), 'is_active' => true, 'remember_token' => 'TOKEN-RAHASIA-123',
+-        ]);
+-        $product = $this->makeProduct(['name' => 'Kopi Sachet']);
+-
+-        $info = $this->backups->create();
+-        $sheets = $this->readXlsxFromBackup($info['path']);
+-
+-        $this->assertSame(['id', 'name', 'email', 'role', 'is_active', 'created_at'], $sheets['Pengguna'][0]);
+-        $names = array_column($sheets['Pengguna'], 1);
+-        $this->assertContains('Budi Admin', $names);
+-
+-        $all = json_encode($sheets);
+-        $this->assertStringNotContainsString($user->password, $all, 'hash password tidak boleh ada di Excel');
+-        $this->assertStringNotContainsString('TOKEN-RAHASIA-123', $all, 'remember_token tidak boleh ada di Excel');
+-
+-        $this->assertContains('Kopi Sachet', array_column($sheets['Produk'], array_search('name', $sheets['Produk'][0])));
+-        $this->assertArrayHasKey('Info', $sheets);
+-        $this->assertArrayNotHasKey('Sessions', $sheets);
+-    }
+-
+-    public function test_angka_ditulis_sebagai_angka_bukan_teks(): void
+-    {
+-        $product = $this->makeProduct(['name' => 'Beras']);
+-        DB::table('products')->where('id', $product->id)->update(['average_cost' => 1235, 'stock' => 12.5]);
+-
+-        $info = $this->backups->create();
+-        $sheets = $this->readXlsxFromBackup($info['path']);
+-
+-        $header = $sheets['Produk'][0];
+-        $row = $sheets['Produk'][1];
+-        // average_cost bertipe bigint (bilangan bulat) dan stock decimal(12,3): MySQL membulatkan
+-        // 1234.5 menjadi 1235 pada kolom bigint, SQLite tidak — nilai uji dipilih valid di
+-        // kedua mesin. Yang diuji: keduanya tertulis sebagai ANGKA, bukan teks "1235"/"12.500".
+-        $avg = $row[array_search('average_cost', $header)];
+-        $stock = $row[array_search('stock', $header)];
+-        $this->assertIsNotString($avg, 'average_cost harus angka, bukan teks');
+-        $this->assertIsNotString($stock, 'stock harus angka, bukan teks "12.500"');
+-        $this->assertEquals(1235, $avg);
+-        $this->assertEquals(12.5, $stock);
+-    }
+-
+-    public function test_teks_berawalan_rumus_tidak_menjadi_rumus_excel(): void
+-    {
+-        $evil = '=HYPERLINK("http://jahat.example","klik")';
+-        $this->makeProduct(['name' => $evil]);
+-
+-        $info = $this->backups->create();
+-
+-        // Periksa XML mentah: tidak boleh ada elemen rumus <f>, dan teksnya tetap utuh sebagai teks.
+-        $tmp = $this->sandbox.'/inj.xlsx';
+-        file_put_contents($tmp, $this->zipRead($info['path'], 'arsip-data.xlsx'));
+-        $xlsx = new ZipArchive();
+-        $xlsx->open($tmp);
+-        $sheetXml = '';
+-        for ($i = 0; $i < $xlsx->numFiles; $i++) {
+-            $n = $xlsx->getNameIndex($i);
+-            if (str_starts_with($n, 'xl/worksheets/') || $n === 'xl/sharedStrings.xml') {
+-                $sheetXml .= $xlsx->getFromIndex($i);
+-            }
+-        }
+-        $xlsx->close();
+-
+-        $this->assertDoesNotMatchRegularExpression('/<f[ >\/]/', $sheetXml, 'sel berawalan "=" tidak boleh menjadi rumus');
+-        $this->assertStringContainsString('HYPERLINK', $sheetXml, 'teksnya tetap tersimpan sebagai teks');
+-    }
+-
+-    public function test_lembar_dipecah_bila_melebihi_batas_baris(): void
+-    {
+-        foreach (range(1, 5) as $n) {
+-            $this->makeCategory("Kat {$n}");
+-        }
+-        config(['backup.excel_tables' => ['categories' => ['label' => 'Kategori', 'columns' => ['id', 'name']]]]);
+-
+-        $path = $this->sandbox.'/split.xlsx';
+-        (new ExcelArchive(3))->write($path, now());   // 3 baris/lembar = 1 header + 2 data
+-        $sheets = $this->readXlsx($path);
+-
+-        $this->assertSame(['Info', 'Kategori', 'Kategori (2)', 'Kategori (3)'], array_keys($sheets));
+-        foreach (['Kategori', 'Kategori (2)', 'Kategori (3)'] as $s) {
+-            $this->assertSame(['id', 'name'], $sheets[$s][0], "header harus diulang di {$s}");
+-        }
+-        $dataRows = array_sum(array_map(fn ($s) => count($sheets[$s]) - 1, ['Kategori', 'Kategori (2)', 'Kategori (3)']));
+-        $this->assertSame(5, $dataRows, 'tidak ada baris yang hilang atau ganda');
+-    }
+-
+-    public function test_tabel_yang_tidak_ada_dilewati_dan_nama_lembar_dibersihkan(): void
+-    {
+-        $this->makeCategory('Satu');
+-        config(['backup.excel_tables' => [
+-            'tabel_hantu' => ['label' => 'Hantu', 'columns' => null],
+-            'categories' => ['label' => 'Ka[te]:go*ri?/\\ dengan nama yang sangat sangat panjang sekali', 'columns' => null],
+-        ]]);
+-
+-        $path = $this->sandbox.'/skip.xlsx';
+-        $warnings = (new ExcelArchive())->write($path, now());
+-        $sheets = $this->readXlsx($path);
+-
+-        $this->assertStringContainsString('tabel_hantu', $warnings[0]);
+-        $sheetNames = array_keys($sheets);
+-        $this->assertCount(2, $sheetNames); // Info + Kategori; "Hantu" tidak membuat lembar kosong
+-        $this->assertLessThanOrEqual(31, mb_strlen($sheetNames[1]));
+-        $this->assertDoesNotMatchRegularExpression('/[\[\]:*?\/\\\\]/', $sheetNames[1]);
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Daftar, pencarian, retensi, status
+-    // ------------------------------------------------------------------
+-
+-    public function test_daftar_terbaru_dulu_dan_mengabaikan_file_lain(): void
+-    {
+-        $this->touchBackup('20261001-230000');
+-        $this->touchBackup('20261003-230000', 'manual');
+-        $this->touchBackup('20261002-230000');
+-        file_put_contents($this->backupDir.'/backup-bad.zip', 'x');
+-        file_put_contents($this->backupDir.'/catatan.txt', 'x');
+-
+-        $list = $this->backups->list();
+-
+-        $this->assertSame([
+-            'backup-20261003-230000-manual.zip',
+-            'backup-20261002-230000-auto.zip',
+-            'backup-20261001-230000-auto.zip',
+-        ], array_column($list, 'name'));
+-        $this->assertSame('manual', $list[0]['label']);
+-        $this->assertSame('Asia/Jakarta', $list[0]['created_at']->timezoneName);
+-        $this->assertSame('23:00', $list[0]['created_at']->format('H:i'));
+-    }
+-
+-    #[DataProvider('namaBerbahaya')]
+-    public function test_find_menolak_nama_berbahaya(string $name): void
+-    {
+-        file_put_contents($this->sandbox.'/rahasia.txt', 'x');
+-
+-        $this->assertNull($this->backups->find($name));
+-    }
+-
+-    public static function namaBerbahaya(): array
+-    {
+-        return [
+-            'traversal' => ['../rahasia.txt'],
+-            'traversal di dalam nama sah' => ['backup-20261010-233000-auto.zip/../../rahasia.txt'],
+-            'path mutlak' => ['/etc/passwd'],
+-            'ekstensi ganda' => ['backup-20261010-233000-auto.zip.php'],
+-            'label tidak sah' => ['backup-20261010-233000-hack.zip'],
+-            'kosong' => [''],
+-            'subfolder' => ['sub/backup-20261010-233000-auto.zip'],
+-            'newline' => ["backup-20261010-233000-auto.zip\n"],
+-        ];
+-    }
+-
+-    public function test_find_menolak_symlink_dan_menemukan_file_sah(): void
+-    {
+-        $real = $this->touchBackup('20261010-233000');
+-        $this->assertSame($this->backupDir.'/'.$real, $this->backups->find($real));
+-
+-        file_put_contents($this->sandbox.'/rahasia.txt', 'x');
+-        symlink($this->sandbox.'/rahasia.txt', $this->backupDir.'/backup-20261011-233000-auto.zip');
+-        $this->assertNull($this->backups->find('backup-20261011-233000-auto.zip'));
+-    }
+-
+-    public function test_prune_menghapus_yang_melewati_retensi_dan_menghormati_batas_tepat(): void
+-    {
+-        $this->nowIsWib('2026-10-30 12:00:00');   // cutoff = 16-10 12:00:00
+-        foreach (['20261029-230000', '20261020-230000', '20261017-230000'] as $recent) {
+-            $this->touchBackup($recent);
+-        }
+-        $this->touchBackup('20261016-120000');   // TEPAT di batas -> dipertahankan
+-        $this->touchBackup('20261016-115959');   // 1 detik lewat -> dihapus
+-        $this->touchBackup('20261001-230000');   // jelas lewat -> dihapus
+-
+-        $deleted = $this->backups->prune();
+-
+-        sort($deleted);
+-        $this->assertSame([
+-            'backup-20261001-230000-auto.zip',
+-            'backup-20261016-115959-auto.zip',
+-        ], $deleted);
+-        $this->assertCount(4, $this->backups->list());
+-    }
+-
+-    public function test_prune_selalu_menyisakan_keep_min_walau_semuanya_kedaluwarsa(): void
+-    {
+-        $this->nowIsWib('2026-10-30 12:00:00');
+-        foreach (['20260901', '20260902', '20260903', '20260904'] as $d) {
+-            $this->touchBackup("{$d}-230000");
+-        }
+-
+-        $deleted = $this->backups->prune();
+-
+-        $this->assertSame(['backup-20260901-230000-auto.zip'], $deleted);
+-        $this->assertCount(3, $this->backups->list());
+-    }
+-
+-    public function test_prune_tidak_dijalankan_bila_backup_baru_gagal(): void
+-    {
+-        $this->nowIsWib('2026-10-30 12:00:00');
+-        foreach (['20260901', '20260902', '20260903', '20260904', '20260905'] as $d) {
+-            $this->touchBackup("{$d}-230000");
+-        }
+-        $this->dumper->failDump = true;
+-
+-        try {
+-            $this->backups->create();
+-        } catch (BackupException) {
+-        }
+-
+-        $this->assertCount(5, $this->backups->list(), 'backup lama tidak boleh dihapus ketika backup baru gagal');
+-    }
+-
+-    public function test_create_menjalankan_prune_dan_melaporkannya(): void
+-    {
+-        $this->nowIsWib('2026-10-30 12:00:00');
+-        foreach (['20260901', '20260902', '20260903'] as $d) {
+-            $this->touchBackup("{$d}-230000");
+-        }
+-
+-        $info = $this->backups->create();
+-
+-        $this->assertSame(['backup-20260901-230000-auto.zip'], $info['pruned']);
+-    }
+-
+-    public function test_status_menandai_terlambat_sesuai_ambang_26_jam(): void
+-    {
+-        $this->nowIsWib('2026-10-10 12:00:00');
+-        $this->assertTrue($this->backups->status()['stale'], 'tanpa backup = terlambat');
+-        $this->assertNull($this->backups->status()['last_success_at']);
+-
+-        $this->backups->create();
+-        $this->assertFalse($this->backups->status()['stale']);
+-
+-        $this->nowIsWib('2026-10-11 13:00:00'); // +25 jam
+-        $this->assertFalse($this->backups->status()['stale']);
+-
+-        $this->nowIsWib('2026-10-11 14:30:00'); // +26,5 jam
+-        $this->assertTrue($this->backups->status()['stale']);
+-    }
+-
+-    public function test_status_memakai_backup_yang_disalin_manual_bila_status_json_tidak_ada(): void
+-    {
+-        $this->nowIsWib('2026-10-10 12:00:00');
+-        $this->touchBackup('20261010-100000');
+-
+-        $status = $this->backups->status();
+-
+-        $this->assertSame('10:00', $status['last_success_at']->format('H:i'));
+-        $this->assertFalse($status['stale']);
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Verifikasi
+-    // ------------------------------------------------------------------
+-
+-    public function test_verify_menolak_file_rusak(): void
+-    {
+-        file_put_contents($this->sandbox.'/rusak.zip', 'ini bukan zip');
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('rusak atau bukan arsip zip');
+-
+-        $this->backups->verifyArchive($this->sandbox.'/rusak.zip');
+-    }
+-
+-    public function test_verify_menolak_checksum_yang_tidak_cocok(): void
+-    {
+-        $info = $this->backups->create();
+-        $zip = new ZipArchive();
+-        $zip->open($info['path']);
+-        $zip->addFromString('database.sql', "-- sudah diubah orang\nDROP TABLE users;\n-- Dump completed\n");
+-        $zip->close();
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('Checksum');
+-
+-        $this->backups->verifyArchive($info['path']);
+-    }
+-
+-    public function test_verify_menolak_paket_tanpa_manifest(): void
+-    {
+-        $path = $this->sandbox.'/tanpa-manifest.zip';
+-        $zip = new ZipArchive();
+-        $zip->open($path, ZipArchive::CREATE);
+-        $zip->addFromString('database.sql', 'x');
+-        $zip->close();
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('manifest.json');
+-
+-        $this->backups->verifyArchive($path);
+-    }
+-
+-    public function test_verify_menolak_versi_format_dari_masa_depan(): void
+-    {
+-        $info = $this->backups->create();
+-        $manifest = $this->manifestOf($info['path']);
+-        $manifest['format_version'] = 99;
+-        $zip = new ZipArchive();
+-        $zip->open($info['path']);
+-        $zip->addFromString('manifest.json', json_encode($manifest));
+-        $zip->close();
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('versi aplikasi yang lebih baru');
+-
+-        $this->backups->verifyArchive($info['path']);
+-    }
+-
+-    #[DataProvider('entriBerbahaya')]
+-    public function test_verify_menolak_nama_entri_berbahaya(string $entry): void
+-    {
+-        $info = $this->backups->create();
+-        $zip = new ZipArchive();
+-        $zip->open($info['path']);
+-        $zip->addFromString($entry, 'JAHAT');
+-        $zip->close();
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('tidak aman');
+-
+-        $this->backups->verifyArchive($info['path']);
+-    }
+-
+-    public static function entriBerbahaya(): array
+-    {
+-        return [
+-            'keluar folder' => ['../evil.txt'],
+-            'traversal di storage' => ['storage-public/../../evil.txt'],
+-            'path mutlak' => ['/etc/evil.txt'],
+-            'segmen kosong' => ['storage-public//evil.txt'],
+-            'backslash' => ['storage-public\\..\\evil.txt'],
+-            'drive letter' => ['storage-public/C:/evil.txt'],
+-            'entri tak dikenal' => ['evil.php'],
+-        ];
+-    }
+-
+-    // ------------------------------------------------------------------
+-    // Restore
+-    // ------------------------------------------------------------------
+-
+-    public function test_restore_membuat_backup_pengaman_sebelum_menyentuh_database(): void
+-    {
+-        $original = $this->backups->create();
+-        $safetyExisted = null;
+-        $this->dumper->onRestore[] = function () use (&$safetyExisted) {
+-            $safetyExisted = glob($this->backupDir.'/backup-*-pra-restore.zip');
+-        };
+-
+-        $result = $this->backups->restore($original['path']);
+-
+-        $this->assertSame(['dump', 'dump', 'restore'], $this->dumper->calls, 'dump asli, dump pengaman, baru restore');
+-        $this->assertCount(1, $safetyExisted, 'backup pengaman HARUS sudah ada saat database ditimpa');
+-        $this->assertStringEndsWith('-pra-restore.zip', $result['safety_backup']);
+-        $this->assertStringContainsString('fake dump #1', $this->dumper->restoredSql[0], 'yang diimpor adalah isi backup asli');
+-    }
+-
+-    public function test_restore_memulihkan_file_unggahan_dan_tidak_menghapus_file_lain(): void
+-    {
+-        $this->putUpload('products/a.jpg', 'ASLI');
+-        $this->putUpload('purchase-payments/p.png', 'BUKTI');
+-        $original = $this->backups->create();
+-
+-        $this->putUpload('products/a.jpg', 'SUDAH-BERUBAH');
+-        $this->putUpload('products/baru.jpg', 'BARU');
+-        unlink($this->uploadDir.'/purchase-payments/p.png');
+-
+-        $result = $this->backups->restore($original['path']);
+-
+-        $this->assertSame('ASLI', file_get_contents($this->uploadDir.'/products/a.jpg'));
+-        $this->assertSame('BUKTI', file_get_contents($this->uploadDir.'/purchase-payments/p.png'));
+-        $this->assertSame('BARU', file_get_contents($this->uploadDir.'/products/baru.jpg'), 'file yang tidak ada di backup dibiarkan');
+-        $this->assertSame(2, $result['files_restored']);
+-        $this->assertSame([], glob($this->uploadDir.'/*/*.restoring'), 'tidak ada file sementara tersisa');
+-    }
+-
+-    public function test_restore_gagal_mengembalikan_dari_backup_pengaman(): void
+-    {
+-        $original = $this->backups->create();
+-        $this->dumper->failRestoreCalls = [1];
+-
+-        try {
+-            $this->backups->restore($original['path']);
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('sudah dikembalikan ke kondisi sebelum restore', $e->getMessage());
+-        }
+-
+-        $this->assertCount(2, $this->dumper->restoredSql);
+-        $this->assertStringContainsString('fake dump #1', $this->dumper->restoredSql[0], 'percobaan 1: backup yang diminta');
+-        $this->assertStringContainsString('fake dump #2', $this->dumper->restoredSql[1], 'percobaan 2: backup pengaman');
+-    }
+-
+-    public function test_restore_gagal_dan_pengembalian_gagal_menyebut_backup_pengaman(): void
+-    {
+-        $original = $this->backups->create();
+-        $this->dumper->failRestoreCalls = [1, 2];
+-
+-        try {
+-            $this->backups->restore($original['path']);
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('pengembalian otomatis juga gagal', $e->getMessage());
+-            $this->assertMatchesRegularExpression('/backup-\d{8}-\d{6}-pra-restore\.zip/', $e->getMessage());
+-        }
+-    }
+-
+-    public function test_restore_dibatalkan_total_bila_backup_pengaman_gagal(): void
+-    {
+-        $original = $this->backups->create();
+-        $this->dumper->failDump = true;
+-
+-        try {
+-            $this->backups->restore($original['path']);
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException) {
+-        }
+-
+-        $this->assertNotContains('restore', $this->dumper->calls, 'database tidak boleh disentuh tanpa backup pengaman');
+-    }
+-
+-    public function test_restore_menolak_paket_berbahaya_sebelum_menyentuh_apa_pun(): void
+-    {
+-        $info = $this->backups->create();
+-        $zip = new ZipArchive();
+-        $zip->open($info['path']);
+-        $zip->addFromString('storage-public/../../evil.txt', 'JAHAT');
+-        $zip->close();
+-        $callsBefore = $this->dumper->calls;
+-
+-        try {
+-            $this->backups->restore($info['path']);
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('tidak aman', $e->getMessage());
+-        }
+-
+-        $this->assertSame($callsBefore, $this->dumper->calls, 'tidak ada dump/restore baru');
+-        $this->assertFileDoesNotExist($this->sandbox.'/evil.txt');
+-        $this->assertFileDoesNotExist($this->uploadDir.'/../evil.txt');
+-    }
+-
+-    public function test_restore_tidak_menulis_keluar_folder_lewat_symlink(): void
+-    {
+-        $this->putUpload('products/a.jpg', 'ASLI');
+-        $original = $this->backups->create();
+-
+-        // Setelah backup, "products" diganti symlink ke folder di luar area unggahan.
+-        $outside = $this->sandbox.'/di-luar';
+-        mkdir($outside);
+-        unlink($this->uploadDir.'/products/a.jpg');
+-        rmdir($this->uploadDir.'/products');
+-        symlink($outside, $this->uploadDir.'/products');
+-
+-        try {
+-            $this->backups->restore($original['path']);
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('di luar folder unggahan', $e->getMessage());
+-        }
+-
+-        $this->assertSame([], array_values(array_diff(scandir($outside), ['.', '..'])), 'tidak ada yang boleh tertulis di luar');
+-    }
+-
+-    public function test_restore_bersamaan_dengan_backup_lain_ditolak(): void
+-    {
+-        $original = $this->backups->create();
+-        $holder = fopen($this->backupDir.'/.lock', 'c');
+-        flock($holder, LOCK_EX);
+-
+-        try {
+-            $this->backups->restore($original['path']);
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('sedang berjalan', $e->getMessage());
+-        } finally {
+-            flock($holder, LOCK_UN);
+-            fclose($holder);
+-        }
+-
+-        $this->assertNotContains('restore', $this->dumper->calls);
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/tests/Feature/Backup/BackupTickTest.php b/src/tests/Feature/Backup/BackupTickTest.php
+deleted file mode 100644
+index 10e2444..0000000
+--- a/src/tests/Feature/Backup/BackupTickTest.php
++++ /dev/null
+@@ -1,101 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature\Backup;
+-
+-use Illuminate\Console\Scheduling\Schedule;
+-use Illuminate\Foundation\Testing\RefreshDatabase;
+-use Tests\Support\UsesBackupSandbox;
+-use Tests\TestCase;
+-
+-/** backup:tick (dipanggil penjadwal tiap menit) dan definisi jadwalnya. */
+-class BackupTickTest extends TestCase
+-{
+-    use RefreshDatabase;
+-    use UsesBackupSandbox;
+-
+-    protected function setUp(): void
+-    {
+-        parent::setUp();
+-        $this->setUpBackupSandbox();
+-    }
+-
+-    protected function tearDown(): void
+-    {
+-        $this->tearDownBackupSandbox();
+-        parent::tearDown();
+-    }
+-
+-    public function test_tanpa_permintaan_hanya_mencatat_detak(): void
+-    {
+-        $this->artisan('backup:tick')->assertExitCode(0);
+-
+-        $this->assertTrue($this->backups->schedulerAlive());
+-        $this->assertSame([], $this->backups->list());
+-        $this->assertSame([], $this->dumper->calls);
+-    }
+-
+-    public function test_permintaan_manual_diproses_menjadi_backup_berlabel_manual(): void
+-    {
+-        $this->backups->requestRun(3);
+-
+-        $this->artisan('backup:tick')
+-            ->expectsOutputToContain('Backup manual selesai')
+-            ->assertExitCode(0);
+-
+-        $list = $this->backups->list();
+-        $this->assertCount(1, $list);
+-        $this->assertSame('manual', $list[0]['label']);
+-        $this->assertNull($this->backups->pendingRequest(), 'permintaan sudah dikonsumsi');
+-    }
+-
+-    public function test_permintaan_diproses_hanya_sekali_walau_tick_berikutnya_berjalan(): void
+-    {
+-        $this->backups->requestRun(3);
+-
+-        $this->artisan('backup:tick')->assertExitCode(0);
+-        $this->artisan('backup:tick')->assertExitCode(0);
+-
+-        $this->assertCount(1, $this->backups->list());
+-        $this->assertSame(['dump'], $this->dumper->calls);
+-    }
+-
+-    public function test_permintaan_gagal_tidak_diulang_tiap_menit_dan_kegagalan_tercatat(): void
+-    {
+-        $this->backups->requestRun(3);
+-        $this->dumper->failDump = true;
+-
+-        $this->artisan('backup:tick')
+-            ->expectsOutputToContain('Backup manual GAGAL')
+-            ->assertExitCode(1);
+-        $this->artisan('backup:tick')->assertExitCode(0);
+-
+-        $this->assertSame(['dump'], $this->dumper->calls, 'tidak ada percobaan ulang otomatis');
+-        $this->assertStringContainsString('Dump database gagal', $this->backups->status()['last_error']);
+-    }
+-
+-    public function test_folder_tidak_bisa_ditulis_dilaporkan_bukan_diam(): void
+-    {
+-        config(['backup.path' => '/proc/tidak-bisa-ditulis']);
+-
+-        $this->artisan('backup:tick')
+-            ->expectsOutputToContain('Folder backup bermasalah')
+-            ->assertExitCode(1);
+-    }
+-
+-    public function test_jadwal_harian_dan_tiap_menit_terdaftar_dengan_zona_waktu_wib(): void
+-    {
+-        $events = collect(app(Schedule::class)->events());
+-
+-        $daily = $events->first(fn ($e) => str_contains($e->command, 'backup:run'));
+-        $tick = $events->first(fn ($e) => str_contains($e->command, 'backup:tick'));
+-
+-        $this->assertNotNull($daily, 'backup:run harus terjadwal');
+-        $this->assertSame('0 23 * * *', $daily->expression);
+-        $this->assertSame('Asia/Jakarta', (string) $daily->timezone);
+-        $this->assertTrue($daily->withoutOverlapping);
+-
+-        $this->assertNotNull($tick, 'backup:tick harus terjadwal');
+-        $this->assertSame('* * * * *', $tick->expression);
+-        $this->assertTrue($tick->withoutOverlapping);
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/tests/Feature/Backup/MysqlDumperTest.php b/src/tests/Feature/Backup/MysqlDumperTest.php
+deleted file mode 100644
+index 031da01..0000000
+--- a/src/tests/Feature/Backup/MysqlDumperTest.php
++++ /dev/null
+@@ -1,237 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature\Backup;
+-
+-use App\Services\Backup\BackupException;
+-use App\Services\Backup\MysqlDumper;
+-use Tests\TestCase;
+-
+-/**
+- * Perilaku MysqlDumper yang bisa diuji TANPA server MySQL: penyusunan argumen, penanganan
+- * kredensial, dan penolakan hasil buruk. Memakai skrip shell palsu sebagai pengganti
+- * `mysqldump`. Dump & restore sungguhan ke MySQL 8 diuji di MysqlRoundTripTest.
+- */
+-class MysqlDumperTest extends TestCase
+-{
+-    private string $dir;
+-
+-    private const PASSWORD = 'p@ss#"w\\rd';
+-
+-    protected function setUp(): void
+-    {
+-        parent::setUp();
+-
+-        if (PHP_OS_FAMILY === 'Windows') {
+-            $this->markTestSkipped('Memakai skrip shell; aplikasi berjalan di container Linux.');
+-        }
+-
+-        $this->dir = sys_get_temp_dir().'/dumper-test-'.bin2hex(random_bytes(4));
+-        mkdir($this->dir);
+-
+-        config([
+-            'database.default' => 'mysql',
+-            'database.connections.mysql' => [
+-                'driver' => 'mysql', 'host' => 'db', 'port' => 3306, 'database' => 'toko_db',
+-                'username' => 'toko_user', 'password' => self::PASSWORD,
+-            ],
+-        ]);
+-    }
+-
+-    protected function tearDown(): void
+-    {
+-        foreach (glob($this->dir.'/*') ?: [] as $f) {
+-            @unlink($f);
+-        }
+-        @rmdir($this->dir);
+-        parent::tearDown();
+-    }
+-
+-    private function fakeBinary(string $body): void
+-    {
+-        $path = $this->dir.'/fake-dump';
+-        // Normalisasi CRLF -> LF: bila file test ini tersimpan dengan line ending Windows, isi
+-        // heredoc ikut ber-CRLF dan /bin/sh gagal ("Syntax error: word unexpected (expecting do)").
+-        file_put_contents($path, "#!/bin/sh\n".str_replace("\r\n", "\n", $body));
+-        chmod($path, 0755);
+-        config(['backup.dump_binary' => $path, 'backup.timeout' => 20]);
+-    }
+-
+-    /** Skrip yang mencatat argumen, salinan & izin file opsi, lalu menulis dump. */
+-    private function recordingBinary(string $dumpBody = 'echo "-- Dump completed on x" > "$out"'): void
+-    {
+-        $d = $this->dir;
+-        $this->fakeBinary(<<<SH
+-printf '%s\\n' "\$@" > {$d}/ARGS
+-for a in "\$@"; do
+-  case "\$a" in
+-    --result-file=*) out="\${a#--result-file=}" ;;
+-    --defaults-extra-file=*)
+-      f="\${a#--defaults-extra-file=}"
+-      cp "\$f" {$d}/OPTS
+-      stat -c %a "\$f" > {$d}/PERMS
+-      echo "\$f" > {$d}/OPTPATH ;;
+-  esac
+-done
+-{$dumpBody}
+-SH);
+-    }
+-
+-    public function test_dump_memakai_argumen_yang_benar_dan_password_tidak_ada_di_argumen(): void
+-    {
+-        $this->recordingBinary();
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-
+-        $args = file($this->dir.'/ARGS', FILE_IGNORE_NEW_LINES);
+-        $this->assertStringStartsWith('--defaults-extra-file=', $args[0], 'harus argumen PERTAMA');
+-        foreach (['--single-transaction', '--routines', '--triggers', '--hex-blob', '--no-tablespaces', '--default-character-set=utf8mb4'] as $flag) {
+-            $this->assertContains($flag, $args);
+-        }
+-        $this->assertSame('toko_db', end($args));
+-        $this->assertStringNotContainsString('p@ss', implode(' ', $args), 'password tidak boleh muncul di argumen (terlihat di ps)');
+-        $this->assertFileExists($this->dir.'/out.sql');
+-    }
+-
+-    public function test_file_opsi_berizin_0600_berisi_kredensial_dan_dihapus_sesudahnya(): void
+-    {
+-        $this->recordingBinary();
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-
+-        $this->assertSame('600', trim(file_get_contents($this->dir.'/PERMS')));
+-        $opts = file_get_contents($this->dir.'/OPTS');
+-        $this->assertStringContainsString('host="db"', $opts);
+-        $this->assertStringContainsString('user="toko_user"', $opts);
+-        $this->assertStringContainsString('password="p@ss#\"w\\\\rd"', $opts, 'tanda kutip & backslash di-escape');
+-        $this->assertFileDoesNotExist(trim(file_get_contents($this->dir.'/OPTPATH')), 'file kredensial harus dihapus');
+-    }
+-
+-    public function test_dump_gagal_memberi_pesan_bersih_dan_tetap_menghapus_file_kredensial(): void
+-    {
+-        $this->recordingBinary(<<<'SH'
+-echo "mariadb-dump: Warning: Charset id '33' csname 'utf8' trying to replace existing csname 'utf8mb3'" >&2
+-echo 'mariadb-dump: Got error: 1045: "Access denied for user" when trying to connect' >&2
+-exit 2
+-SH);
+-
+-        try {
+-            (new MysqlDumper())->dump($this->dir.'/out.sql');
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('Access denied', $e->getMessage());
+-            $this->assertStringNotContainsString('Charset', $e->getMessage(), 'noise peringatan charset disaring');
+-            $this->assertStringNotContainsString('p@ss', $e->getMessage());
+-        }
+-
+-        $this->assertFileDoesNotExist(trim(file_get_contents($this->dir.'/OPTPATH')));
+-    }
+-
+-    public function test_dump_tanpa_penanda_selesai_ditolak(): void
+-    {
+-        $this->recordingBinary('echo "INSERT INTO t VALUES (1);" > "$out"');
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('tidak lengkap');
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-    }
+-
+-    public function test_penanda_selesai_di_tengah_file_tidak_dianggap_lengkap(): void
+-    {
+-        $this->recordingBinary('{ echo "-- Dump completed"; head -c 5000 /dev/zero | tr "\\0" "x"; } > "$out"');
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('tidak lengkap');
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-    }
+-
+-    public function test_dump_memakai_unix_socket_dari_config_laravel_bila_ada(): void
+-    {
+-        config(['database.connections.mysql.unix_socket' => '/run/mysqld/mysqld.sock']);
+-        $this->recordingBinary();
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-
+-        $opts = file_get_contents($this->dir.'/OPTS');
+-        $this->assertStringContainsString('socket="/run/mysqld/mysqld.sock"', $opts);
+-        $this->assertStringNotContainsString('host=', $opts);
+-    }
+-
+-    public function test_unix_socket_kosong_di_config_berarti_pakai_tcp(): void
+-    {
+-        config(['database.connections.mysql.unix_socket' => '']);   // default env('DB_SOCKET', '')
+-        $this->recordingBinary();
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-
+-        $opts = file_get_contents($this->dir.'/OPTS');
+-        $this->assertStringContainsString('host="db"', $opts);
+-        $this->assertStringNotContainsString('socket=', $opts);
+-    }
+-
+-    public function test_driver_selain_mysql_ditolak(): void
+-    {
+-        config(['database.default' => 'sqlite', 'database.connections.sqlite.driver' => 'sqlite']);
+-
+-        $this->expectException(BackupException::class);
+-        $this->expectExceptionMessage('hanya mendukung database MySQL');
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-    }
+-
+-    public function test_tls_dimatikan_secara_default_agar_sertifikat_self_signed_tidak_menggagalkan_backup(): void
+-    {
+-        $this->recordingBinary();
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-
+-        $opts = file_get_contents($this->dir.'/OPTS');
+-        $this->assertStringContainsString("\nloose-skip-ssl\n", $opts);
+-        $this->assertStringContainsString("\nloose-ssl-verify-server-cert=0\n", $opts, 'verifikasi sertifikat juga harus dimatikan');
+-    }
+-
+-    public function test_tls_dipakai_bila_diminta_lewat_config(): void
+-    {
+-        config(['backup.db_ssl' => true]);
+-        $this->recordingBinary();
+-
+-        (new MysqlDumper())->dump($this->dir.'/out.sql');
+-
+-        $opts = file_get_contents($this->dir.'/OPTS');
+-        $this->assertStringNotContainsString('skip-ssl', $opts);
+-        $this->assertStringNotContainsString('ssl-verify-server-cert', $opts);
+-    }
+-
+-    public function test_pesan_error_tls_ditampilkan_apa_adanya_dan_noise_peringatan_disaring(): void
+-    {
+-        $this->recordingBinary(<<<'SH'
+-echo "mysqldump: [Warning] unknown option '--loose-skip-ssl'." >&2
+-echo 'mysqldump: Got error: 2026: "TLS/SSL error: self-signed certificate in certificate chain" when trying to connect' >&2
+-exit 2
+-SH);
+-
+-        try {
+-            (new MysqlDumper())->dump($this->dir.'/out.sql');
+-            $this->fail('Seharusnya melempar BackupException');
+-        } catch (BackupException $e) {
+-            $this->assertStringContainsString('self-signed certificate', $e->getMessage());
+-            $this->assertStringNotContainsString('unknown option', $e->getMessage());
+-        }
+-    }
+-
+-    public function test_isi_file_opsi_memakai_socket_bila_ada(): void
+-    {
+-        $out = MysqlDumper::optionsFileContents(['socket' => '/run/mysqld.sock', 'username' => 'u', 'password' => 'p']);
+-
+-        $this->assertStringContainsString('socket="/run/mysqld.sock"', $out);
+-        $this->assertStringNotContainsString('host=', $out);
+-    }
+-
+-    public function test_isi_file_opsi_menolak_baris_baru_pada_kredensial(): void
+-    {
+-        $this->expectException(BackupException::class);
+-
+-        MysqlDumper::optionsFileContents(['host' => 'db', 'username' => 'u', 'password' => "abc\npassword=lain"]);
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/tests/Feature/Backup/MysqlRoundTripTest.php b/src/tests/Feature/Backup/MysqlRoundTripTest.php
+deleted file mode 100644
+index d480b3a..0000000
+--- a/src/tests/Feature/Backup/MysqlRoundTripTest.php
++++ /dev/null
+@@ -1,175 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature\Backup;
+-
+-use App\Models\User;
+-use App\Services\Backup\BackupService;
+-use App\Services\Backup\DatabaseDumper;
+-use App\Services\Backup\MysqlDumper;
+-use Illuminate\Foundation\Testing\DatabaseMigrations;
+-use Illuminate\Support\Facades\Artisan;
+-use Illuminate\Support\Facades\DB;
+-use Illuminate\Support\Facades\Schema;
+-use Tests\Support\BuildsRetailData;
+-use Tests\Support\UsesBackupSandbox;
+-use Tests\TestCase;
+-
+-/**
+- * Dump & restore SUNGGUHAN ke MySQL lewat klien baris-perintah — satu-satunya test yang
+- * membuktikan paket backup benar-benar bisa dipulihkan.
+- *
+- * HANYA berjalan bila DB_CONNECTION=mysql dan nama database mengandung "test"
+- * (DatabaseMigrations menjalankan migrate:fresh = MENGHAPUS isi database itu). Pada suite biasa (SQLite)
+- * dilewati otomatis.
+- *
+- * Contoh:  DB_CONNECTION=mysql DB_DATABASE=toko_test php artisan test tests/Feature/Backup/MysqlRoundTripTest.php
+- * Nama database WAJIB mengandung "test"; selain itu test dilewati (pagar pengaman).
+- *
+- * Tidak memakai RefreshDatabase: itu membungkus test dalam transaksi, sehingga data
+- * tidak terlihat oleh proses mysqldump yang memakai koneksi lain.
+- */
+-class MysqlRoundTripTest extends TestCase
+-{
+-    use BuildsRetailData;
+-    use DatabaseMigrations;
+-    use UsesBackupSandbox;
+-
+-    protected function setUp(): void
+-    {
+-        if (getenv('DB_CONNECTION') !== 'mysql') {
+-            $this->markTestSkipped('Test ini hanya berjalan dengan DB_CONNECTION=mysql.');
+-        }
+-
+-        // DatabaseMigrations menjalankan migrate:fresh = MENGHAPUS seluruh isi database.
+-        // Pagar pengaman: tolak database yang namanya tidak jelas-jelas database uji, supaya
+-        // salah ketik DB_DATABASE=toko_db tidak menghapus data kerja.
+-        if (! str_contains(strtolower((string) getenv('DB_DATABASE')), 'test')) {
+-            $this->markTestSkipped('Ditolak demi keamanan: nama database uji harus mengandung "test" (mis. toko_test). Test ini MENGHAPUS isi database.');
+-        }
+-
+-        parent::setUp();
+-        $this->setUpBackupSandbox();
+-
+-        // setUpBackupSandbox memasang dumper palsu; di sini yang diuji justru yang NYATA.
+-        $this->app->bind(DatabaseDumper::class, MysqlDumper::class);
+-        $this->backups = $this->app->make(BackupService::class);
+-    }
+-
+-    protected function tearDown(): void
+-    {
+-        // Bila test dilewati di setUp (bukan MySQL), aplikasi belum pernah dibuat.
+-        if ($this->app !== null) {
+-            Artisan::call('up');
+-        }
+-        if (isset($this->sandbox)) {
+-            $this->tearDownBackupSandbox();
+-        }
+-        parent::tearDown();
+-    }
+-
+-    /** @return array<string, array> isi semua tabel bisnis + migrations, urut id. */
+-    private function snapshot(): array
+-    {
+-        $tables = array_merge(array_keys(config('backup.excel_tables')), ['migrations']);
+-        $snap = [];
+-        foreach ($tables as $t) {
+-            $snap[$t] = DB::table($t)->orderBy('id')->get()->map(fn ($r) => (array) $r)->all();
+-        }
+-
+-        return $snap;
+-    }
+-
+-    private function seedBusinessData(): void
+-    {
+-        User::factory()->admin()->create(['name' => "Admin Ünïcödé 日本 😀"]);
+-
+-        $tricky = "Kopi 'Luwak' \"Premium\" \\ backslash é 日本 😀 ; DROP TABLE x; --";
+-        $p1 = $this->makeProduct(['name' => $tricky, 'description' => "baris1\nbaris2\ttab"]);
+-        $p2 = $this->makeProduct(['name' => 'Beras Curah']);
+-        DB::table('products')->where('id', $p2->id)->update(['stock' => 12.345, 'average_cost' => 9876.5432]);
+-
+-        $this->makeTransaction(['grand_total' => 12500], [
+-            ['product_id' => $p1->id, 'product_name' => $tricky, 'price' => 5000, 'quantity' => 2.5, 'subtotal' => 12500],
+-        ]);
+-        $this->makePurchaseOrder([], [['product' => $p2]]);
+-
+-        $this->putUpload('products/foto.jpg', random_bytes(300));   // biner acak: harus kembali PERSIS
+-    }
+-
+-    public function test_backup_lalu_restore_mengembalikan_semua_data_dan_file_persis_sama(): void
+-    {
+-        $this->seedBusinessData();
+-        $before = $this->snapshot();
+-        $fileBefore = file_get_contents($this->uploadDir.'/products/foto.jpg');
+-
+-        $info = $this->backups->create();
+-
+-        // Rusak-kan: ubah data, hapus data, tambah tabel asing, ubah & hapus file.
+-        DB::table('products')->update(['name' => 'RUSAK']);
+-        DB::table('transaction_details')->delete();
+-        DB::table('users')->update(['name' => 'DIUBAH']);
+-        DB::statement('CREATE TABLE zzz_asing (id INT)');
+-        DB::table('zzz_asing')->insert(['id' => 1]);
+-        file_put_contents($this->uploadDir.'/products/foto.jpg', 'RUSAK');
+-        $this->assertNotSame($before, $this->snapshot(), 'prasyarat: data memang sudah rusak');
+-
+-        $result = $this->backups->restore($info['path']);
+-
+-        $this->assertSame($before, $this->snapshot(), 'seluruh isi tabel harus identik dengan saat backup');
+-        $this->assertFalse(Schema::hasTable('zzz_asing'), 'tabel yang tidak ada di backup harus hilang');
+-        $this->assertSame($fileBefore, file_get_contents($this->uploadDir.'/products/foto.jpg'), 'file biner kembali byte-per-byte');
+-        $this->assertSame(1, $result['files_restored']);
+-        $this->assertFileExists($this->backupDir.'/'.$result['safety_backup']);
+-    }
+-
+-    public function test_backup_pengaman_berisi_kondisi_sebelum_restore_dan_bisa_dipulihkan(): void
+-    {
+-        $this->seedBusinessData();
+-        $original = $this->backups->create();
+-
+-        DB::table('categories')->update(['name' => 'KONDISI-SEBELUM-RESTORE']);
+-        $afterChange = $this->snapshot();
+-
+-        $result = $this->backups->restore($original['path']);
+-        $this->assertNotSame($afterChange, $this->snapshot());
+-
+-        // "Oops, saya salah pilih backup" -> pulihkan dari backup pengaman.
+-        $this->backups->restore($this->backupDir.'/'.$result['safety_backup']);
+-
+-        $this->assertSame($afterChange, $this->snapshot(), 'backup pengaman = kondisi tepat sebelum restore pertama');
+-    }
+-
+-    public function test_restore_backup_lama_lalu_migrasi_yang_lebih_baru_menyusul(): void
+-    {
+-        // Backup dibuat saat migrasi terakhir BELUM ada...
+-        $newest = DB::table('migrations')->orderByDesc('id')->value('migration');
+-        Artisan::call('migrate:rollback', ['--step' => 1, '--force' => true]);
+-        $this->assertNotContains($newest, DB::table('migrations')->pluck('migration')->all(), 'prasyarat');
+-        $old = $this->backups->create();
+-
+-        // ...lalu kode maju dan migrasinya dijalankan.
+-        Artisan::call('migrate', ['--force' => true]);
+-        $this->assertContains($newest, DB::table('migrations')->pluck('migration')->all());
+-
+-        $this->backups->restore($old['path']);
+-
+-        $this->assertContains($newest, DB::table('migrations')->pluck('migration')->all(), 'migrate harus menyusul setelah restore');
+-        $this->assertSame(0, Artisan::call('migrate:status') === 0 ? 0 : 1);
+-    }
+-
+-    public function test_dump_mengandung_penanda_selesai_dan_arsip_excel_terbaca_dari_mysql(): void
+-    {
+-        $this->seedBusinessData();
+-
+-        $info = $this->backups->create();
+-        $sql = $this->zipRead($info['path'], 'database.sql');
+-        $sheets = $this->readXlsxFromBackup($info['path']);
+-
+-        $this->assertStringContainsString('Dump completed', $sql);
+-        $this->assertStringContainsString('CREATE TABLE `products`', $sql);
+-        $header = $sheets['Produk'][0];
+-        $names = array_column($sheets['Produk'], array_search('name', $header));
+-        $this->assertContains("Kopi 'Luwak' \"Premium\" \\ backslash é 日本 😀 ; DROP TABLE x; --", $names);
+-        $this->assertSame([], $info['warnings']);
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/tests/Support/FakeDatabaseDumper.php b/src/tests/Support/FakeDatabaseDumper.php
+deleted file mode 100644
+index 1b10707..0000000
+--- a/src/tests/Support/FakeDatabaseDumper.php
++++ /dev/null
+@@ -1,64 +0,0 @@
+-<?php
+-
+-namespace Tests\Support;
+-
+-use App\Services\Backup\BackupException;
+-use App\Services\Backup\DatabaseDumper;
+-
+-/**
+- * Pengganti MysqlDumper untuk test di SQLite. Mencatat urutan panggilan dan bisa
+- * disuruh gagal pada panggilan tertentu. Isi dump unik per panggilan (nomor urut)
+- * supaya test bisa membedakan "dump asli" dari "dump backup pengaman".
+- */
+-class FakeDatabaseDumper implements DatabaseDumper
+-{
+-    /** @var list<string> urutan: 'dump' / 'restore' */
+-    public array $calls = [];
+-
+-    /** @var list<string> isi SQL yang diterima restore(), berurutan */
+-    public array $restoredSql = [];
+-
+-    public bool $failDump = false;
+-
+-    public ?string $fixedContent = null;
+-
+-    /** @var list<int> nomor panggilan restore (1-based) yang harus gagal */
+-    public array $failRestoreCalls = [];
+-
+-    /** @var list<callable> dipanggil di awal setiap restore (mis. untuk mengintip kondisi sistem) */
+-    public array $onRestore = [];
+-
+-    private int $dumpCount = 0;
+-
+-    private int $restoreCount = 0;
+-
+-    public function dump(string $targetPath): void
+-    {
+-        $this->calls[] = 'dump';
+-
+-        if ($this->failDump) {
+-            throw new BackupException('Dump database gagal: simulasi kegagalan');
+-        }
+-
+-        $this->dumpCount++;
+-        file_put_contents(
+-            $targetPath,
+-            $this->fixedContent ?? "-- fake dump #{$this->dumpCount}\nINSERT INTO t VALUES (1);\n-- Dump completed on 2026-10-10\n"
+-        );
+-    }
+-
+-    public function restore(string $sqlPath): void
+-    {
+-        $this->calls[] = 'restore';
+-        $this->restoreCount++;
+-        $this->restoredSql[] = (string) file_get_contents($sqlPath);
+-
+-        foreach ($this->onRestore as $callback) {
+-            $callback();
+-        }
+-
+-        if (in_array($this->restoreCount, $this->failRestoreCalls, true)) {
+-            throw new BackupException('Impor database gagal: simulasi kegagalan');
+-        }
+-    }
+-}
+\ No newline at end of file
+diff --git a/src/tests/Support/UsesBackupSandbox.php b/src/tests/Support/UsesBackupSandbox.php
+deleted file mode 100644
+index 0c062d5..0000000
+--- a/src/tests/Support/UsesBackupSandbox.php
++++ /dev/null
+@@ -1,150 +0,0 @@
+-<?php
+-
+-namespace Tests\Support;
+-
+-use App\Services\Backup\BackupService;
+-use App\Services\Backup\DatabaseDumper;
+-use OpenSpout\Reader\XLSX\Reader;
+-use ZipArchive;
+-
+-/**
+- * Sandbox untuk test backup: folder backup & folder unggahan sementara (test TIDAK
+- * pernah menyentuh storage/app/public asli), dumper palsu, dan helper membaca zip/xlsx.
+- */
+-trait UsesBackupSandbox
+-{
+-    protected string $sandbox;
+-
+-    protected string $backupDir;
+-
+-    protected string $uploadDir;
+-
+-    protected FakeDatabaseDumper $dumper;
+-
+-    protected BackupService $backups;
+-
+-    protected function setUpBackupSandbox(): void
+-    {
+-        $this->sandbox = sys_get_temp_dir().'/backup-test-'.bin2hex(random_bytes(5));
+-        $this->backupDir = $this->sandbox.'/out';
+-        $this->uploadDir = $this->sandbox.'/public';
+-        mkdir($this->backupDir, 0777, true);
+-        mkdir($this->uploadDir.'/products', 0777, true);
+-        mkdir($this->uploadDir.'/purchase-payments', 0777, true);
+-
+-        config([
+-            'backup.path' => $this->backupDir,
+-            'backup.storage_source' => $this->uploadDir,
+-            'backup.min_free_mb' => 1,
+-            'backup.retention_days' => 14,
+-            'backup.keep_min' => 3,
+-            'backup.timezone' => 'Asia/Jakarta',
+-        ]);
+-
+-        $this->dumper = new FakeDatabaseDumper();
+-        $this->app->instance(DatabaseDumper::class, $this->dumper);
+-        $this->backups = $this->app->make(BackupService::class);
+-    }
+-
+-    protected function tearDownBackupSandbox(): void
+-    {
+-        \Carbon\Carbon::setTestNow();
+-
+-        if (isset($this->sandbox) && is_dir($this->sandbox)) {
+-            $it = new \RecursiveIteratorIterator(
+-                new \RecursiveDirectoryIterator($this->sandbox, \FilesystemIterator::SKIP_DOTS),
+-                \RecursiveIteratorIterator::CHILD_FIRST
+-            );
+-            foreach ($it as $item) {
+-                ($item->isDir() && ! $item->isLink()) ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+-            }
+-            @rmdir($this->sandbox);
+-        }
+-    }
+-
+-    /** Buat file unggahan palsu di folder sumber. */
+-    protected function putUpload(string $relative, string $content): void
+-    {
+-        $path = $this->uploadDir.'/'.$relative;
+-        @mkdir(dirname($path), 0777, true);
+-        file_put_contents($path, $content);
+-    }
+-
+-    /** @return list<string> nama entri di dalam zip */
+-    protected function zipEntries(string $zipPath): array
+-    {
+-        $zip = new ZipArchive();
+-        $this->assertTrue($zip->open($zipPath) === true, 'zip tidak bisa dibuka');
+-        $names = [];
+-        for ($i = 0; $i < $zip->numFiles; $i++) {
+-            $names[] = $zip->getNameIndex($i);
+-        }
+-        $zip->close();
+-        sort($names);
+-
+-        return $names;
+-    }
+-
+-    protected function zipRead(string $zipPath, string $entry): string
+-    {
+-        $zip = new ZipArchive();
+-        $zip->open($zipPath);
+-        $content = $zip->getFromName($entry);
+-        $zip->close();
+-        $this->assertNotFalse($content, "entri {$entry} tidak ada");
+-
+-        return $content;
+-    }
+-
+-    /** @return array<string, mixed> */
+-    protected function manifestOf(string $zipPath): array
+-    {
+-        return json_decode($this->zipRead($zipPath, 'manifest.json'), true);
+-    }
+-
+-    /** Daftar nama file nyata di folder backup (tanpa . dan ..). @return list<string> */
+-    protected function backupDirFiles(): array
+-    {
+-        return array_values(array_diff(scandir($this->backupDir), ['.', '..']));
+-    }
+-
+-    /**
+-     * Baca semua lembar xlsx: [nama lembar => [baris => [nilai...]]].
+-     *
+-     * @return array<string, list<list<mixed>>>
+-     */
+-    protected function readXlsx(string $xlsxPath): array
+-    {
+-        $reader = new Reader();
+-        $reader->open($xlsxPath);
+-        $sheets = [];
+-        foreach ($reader->getSheetIterator() as $sheet) {
+-            $rows = [];
+-            foreach ($sheet->getRowIterator() as $row) {
+-                $rows[] = $row->toArray();
+-            }
+-            $sheets[$sheet->getName()] = $rows;
+-        }
+-        $reader->close();
+-
+-        return $sheets;
+-    }
+-
+-    /** Ekstrak arsip-data.xlsx dari paket backup ke file sementara dan baca. */
+-    protected function readXlsxFromBackup(string $zipPath): array
+-    {
+-        $tmp = $this->sandbox.'/extracted-'.bin2hex(random_bytes(3)).'.xlsx';
+-        file_put_contents($tmp, $this->zipRead($zipPath, 'arsip-data.xlsx'));
+-
+-        return $this->readXlsx($tmp);
+-    }
+-
+-    /** Buat file backup kosong bernama pola sah pada waktu tertentu (untuk test daftar/retensi). */
+-    protected function touchBackup(string $ymdHis, string $label = 'auto'): string
+-    {
+-        $name = "backup-{$ymdHis}-{$label}.zip";
+-        file_put_contents($this->backupDir.'/'.$name, 'x');
+-
+-        return $name;
+-    }
+-}
+\ No newline at end of file

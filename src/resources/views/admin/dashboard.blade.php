@@ -7,20 +7,12 @@
 
     @php
         $rp = fn ($n) => 'Rp '.number_format($n, 0, ',', '.');
-        $backup = $perhatian['backup'];
-        $badgeBackup = [
-            'berhasil' => 'bg-emerald-100 text-emerald-800',
-            'lama' => 'bg-yellow-100 text-yellow-800',
-            'gagal' => 'bg-red-100 text-red-800',
-            'belum' => 'bg-red-100 text-red-800',
-        ][$backup['status']];
         $tautan = 'text-sm text-primary-700 underline whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded';
     @endphp
 
     <div class="py-8">
         <div class="max-w-6xl mx-auto sm:px-6 lg:px-8 space-y-4">
             <x-alert />
-            <x-backup-alert />
 
             <!-- Tiga angka HARI INI -->
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -63,20 +55,6 @@
                         <span class="flex items-center gap-4">
                             <strong @class(['text-red-700' => $perhatian['produk_habis'] > 0, 'text-gray-600' => $perhatian['produk_habis'] === 0])>{{ number_format($perhatian['produk_habis'], 0, ',', '.') }}</strong>
                             <a href="{{ route('admin.laporan.stok', ['status' => 'habis']) }}" class="{{ $tautan }}">Lihat &rsaquo;</a>
-                        </span>
-                    </li>
-                    <li class="flex items-center justify-between gap-3 py-3">
-                        <span class="text-gray-800">
-                            Backup terakhir:
-                            @if ($backup['waktu'])
-                                {{ $backup['waktu']->copy()->locale('id')->translatedFormat('j M Y, H:i') }}
-                            @else
-                                belum ada
-                            @endif
-                        </span>
-                        <span class="flex items-center gap-4">
-                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold {{ $badgeBackup }}">{{ $backup['label'] }}</span>
-                            <a href="{{ route('admin.backup.index') }}" class="{{ $tautan }}">Atur &rsaquo;</a>
                         </span>
                     </li>
                 </ul>

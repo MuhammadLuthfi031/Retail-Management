@@ -8,7 +8,6 @@ use App\Models\ProductUnit;
 use App\Models\PurchaseReturn;
 use App\Models\Transaction;
 use App\Models\TransactionDetail;
-use App\Services\Backup\BackupService;
 use App\Services\GrossProfitReport;
 use App\Services\SalesReturnReport;
 use Carbon\Carbon;
@@ -20,7 +19,7 @@ use Illuminate\View\View;
  * Periode lain dan rincian ada di menu Laporan.
  *
  * Isi: tiga angka hari ini (penjualan bersih, untung kotor, jumlah transaksi), "Perlu perhatian"
- * (retur supplier menunggu, produk habis, status backup), grafik penjualan bersih 7 hari terakhir,
+ * (retur supplier menunggu, produk habis), grafik penjualan bersih 7 hari terakhir,
  * dan 5 produk terlaris hari ini. Angka penjualan BERSIH (dikurangi retur menurut tanggal retur)
  * lewat SalesReturnReport, dan untung lewat GrossProfitReport: sama persis dengan Modul Laporan.
  */
@@ -68,7 +67,7 @@ class DashboardController extends Controller
     /**
      * Hal yang butuh tindakan Admin. Semua dihitung saat ini (bukan per periode).
      *
-     * @return array{retur_supplier: int, produk_habis: int, backup: array{status: string, label: string, waktu: ?Carbon}}
+     * @return array{retur_supplier: int, produk_habis: int}
      */
     private function perluPerhatian(): array
     {
@@ -77,28 +76,7 @@ class DashboardController extends Controller
             'retur_supplier' => PurchaseReturn::where('status', 'pending')->count(),
             // Hanya produk aktif; sama dengan angka "Habis" di Laporan > Stok.
             'produk_habis' => Product::active()->habis()->count(),
-            'backup' => $this->statusBackup(),
         ];
-    }
-
-    /**
-     * Ringkas kesehatan backup jadi satu kata untuk Dashboard (rinciannya ada di menu Backup).
-     * Urutan: belum ada > gagal (setelah sukses terakhir) > sudah lama > berhasil.
-     */
-    private function statusBackup(): array
-    {
-        $status = app(BackupService::class)->status();
-        $sukses = $status['last_success_at'];
-        $gagal = $status['last_failure_at'];
-
-        [$kode, $label] = match (true) {
-            $sukses === null => ['belum', 'Belum ada'],
-            $gagal !== null && $gagal->gt($sukses) => ['gagal', 'Gagal'],
-            $status['stale'] => ['lama', 'Sudah lama'],
-            default => ['berhasil', 'Berhasil'],
-        };
-
-        return ['status' => $kode, 'label' => $label, 'waktu' => $sukses];
     }
 
     /** Tren omzet harian (transaksi selesai) untuk grafik. */

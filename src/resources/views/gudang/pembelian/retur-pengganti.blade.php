@@ -10,7 +10,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div>
-            <a href="{{ route('gudang.pembelian.show', $po) }}" class="text-xs text-indigo-600 hover:underline">&larr; Kembali ke PO {{ $po->po_number }}</a>
+            <a href="{{ route('gudang.pembelian.show', $po) }}" class="text-xs text-primary-600 hover:underline">&larr; Kembali ke PO {{ $po->po_number }}</a>
             <h2 class="font-semibold text-xl text-gray-800 leading-tight mt-1">Terima Barang Pengganti</h2>
         </div>
     </x-slot>
@@ -83,12 +83,12 @@
                                         <label for="qty-{{ $id }}" class="block text-xs font-medium text-gray-500 mb-1">Qty diterima</label>
                                         <input id="qty-{{ $id }}" type="number" inputmode="decimal" min="0" step="any"
                                                name="items[{{ $id }}][qty]" value="{{ old("items.{$id}.qty") }}" placeholder="0"
-                                               class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                               class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                                     </div>
                                     <div>
                                         <label for="unit-{{ $id }}" class="block text-xs font-medium text-gray-500 mb-1">Satuan</label>
                                         <select id="unit-{{ $id }}" name="items[{{ $id }}][unit_id]"
-                                                class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                                class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                                             @foreach ($product->units as $u)
                                                 <option value="{{ $u->id }}" @selected((int) $u->id === (int) $defaultUnitId)>
                                                     {{ $u->unit_name }}@unless ($u->is_base_unit) (= {{ Number::trim($u->conversion_to_base) }} {{ $baseName }})@endunless
@@ -107,7 +107,7 @@
                     <p class="text-xs text-gray-400 mb-2">Foto fisik barang pengganti yang datang / nota dari supplier. Wajib diisi sebelum konfirmasi.</p>
                     <input id="proof" type="file" name="proof" required accept="image/jpeg,image/png,image/webp"
                            data-image-preview="proof-preview"
-                           class="w-full text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                           class="w-full text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
                     <p class="text-xs text-gray-400 mt-1">Format JPG/PNG/WEBP, maksimal 2MB.</p>
                     @error('proof')
                         <p class="text-xs text-red-600 mt-1">{{ $message }}</p>

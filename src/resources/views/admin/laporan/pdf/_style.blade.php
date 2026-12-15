@@ -1,6 +1,6 @@
 <style>
     body { font-family: 'Helvetica', 'Arial', sans-serif; font-size: 11px; color: #1f2937; }
-    .header { margin-bottom: 16px; border-bottom: 2px solid #4f46e5; padding-bottom: 10px; }
+    .header { margin-bottom: 16px; border-bottom: 2px solid #2563eb; padding-bottom: 10px; }
     .header h1 { font-size: 16px; margin: 0 0 2px 0; color: #111827; }
     .header .meta { font-size: 10px; color: #6b7280; }
     .summary { width: 100%; margin-bottom: 16px; border-collapse: collapse; }

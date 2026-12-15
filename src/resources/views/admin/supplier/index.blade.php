@@ -5,7 +5,7 @@
                 {{ __('Supplier') }}
             </h2>
             <button type="button" data-modal-open="create-supplier"
-                    class="inline-flex items-center px-4 py-2 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 transition">
+                    class="inline-flex items-center px-4 py-2 bg-primary-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-primary-700 transition">
                 + Tambah Supplier
             </button>
         </div>
@@ -21,12 +21,12 @@
                     <label class="block text-xs font-medium text-gray-500 mb-1">Cari</label>
                     <input type="text" name="search" value="{{ request('search') }}"
                            placeholder="Nama, kontak, atau telepon..."
-                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                 </div>
 
                 <div class="min-w-[140px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Status</label>
-                    <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         <option value="">Semua</option>
                         <option value="active" @selected(request('status') === 'active')>Aktif</option>
                         <option value="inactive" @selected(request('status') === 'inactive')>Nonaktif</option>
@@ -85,7 +85,7 @@
                                 </td>
                                 <td class="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                                     <button type="button" data-modal-open="edit-supplier-{{ $supplier->id }}"
-                                            class="text-indigo-600 hover:text-indigo-900 font-medium">Edit</button>
+                                            class="text-primary-600 hover:text-primary-900 font-medium">Edit</button>
                                     <button type="button" data-modal-open="delete-supplier-{{ $supplier->id }}"
                                             class="text-red-600 hover:text-red-900 font-medium">Hapus</button>
                                 </td>

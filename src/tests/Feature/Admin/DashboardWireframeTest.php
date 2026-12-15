@@ -8,12 +8,11 @@ use App\Services\PurchaseReturnService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\BuildsRetailData;
 use Tests\TestCase;
 
 /**
- * Dashboard Admin bentuk baru (sesuai wireframe): tiga angka HARI INI, "Perlu perhatian", grafik
+ * Dashboard Admin bentuk baru (sesuai wireframe): tiga angka HARI INI, "Perlu perhatian" (2 baris), grafik
  * batang penjualan bersih 7 hari, dan 5 terlaris hari ini. Periode lain & rincian ada di Laporan.
  *
  * Kalender uji: "hari ini" = 14 Okt 2026 12:00. Angka ekspektasi dihitung tangan.
@@ -25,8 +24,6 @@ class DashboardWireframeTest extends TestCase
 
     private User $admin;
 
-    private string $dirBackup;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -34,19 +31,10 @@ class DashboardWireframeTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-10-14 12:00:00'));
         $this->hindariIdUserPertama();
         $this->admin = User::factory()->admin()->create();
-
-        // Folder backup sementara supaya test tidak menyentuh storage sungguhan.
-        $this->dirBackup = sys_get_temp_dir().'/backup-uji-'.Str::random(8);
-        mkdir($this->dirBackup, 0777, true);
-        config(['backup.path' => $this->dirBackup]);
     }
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dirBackup.'/*') ?: [] as $f) {
-            @unlink($f);
-        }
-        @rmdir($this->dirBackup);
         Carbon::setTestNow();
 
         parent::tearDown();
@@ -81,12 +69,12 @@ class DashboardWireframeTest extends TestCase
         $res = $this->dash()->assertOk();
 
         foreach (['Penjualan hari ini', 'Untung kotor hari ini', 'Transaksi hari ini', 'Perlu perhatian',
-            'Retur ke supplier menunggu keputusan', 'Produk habis, perlu dibeli', 'Backup terakhir',
+            'Retur ke supplier menunggu keputusan', 'Produk habis, perlu dibeli',
             'Penjualan 7 hari terakhir', '5 terlaris hari ini', 'sudah dikurangi retur', 'belum dikurangi biaya operasional'] as $teks) {
             $res->assertSee($teks);
         }
 
-        foreach (['Tren Barang Masuk', 'Riwayat Transaksi Terbaru', 'Produk Stok Menipis', 'Tren Penjualan ('] as $lama) {
+        foreach (['Tren Barang Masuk', 'Riwayat Transaksi Terbaru', 'Produk Stok Menipis', 'Tren Penjualan (', 'Backup terakhir'] as $lama) {
             $res->assertDontSee($lama);
         }
     }
@@ -106,7 +94,6 @@ class DashboardWireframeTest extends TestCase
             route('kasir.riwayat'),
             route('admin.retur-pembelian.index'),
             route('admin.laporan.stok', ['status' => 'habis']),
-            route('admin.backup.index'),
             route('admin.laporan.ringkasan'),
         ] as $url) {
             $this->assertStringContainsString('href="'.$url.'"', $html, $url);
@@ -203,50 +190,5 @@ class DashboardWireframeTest extends TestCase
 
         $this->assertSame(0, $p['retur_supplier']);
         $this->assertSame(0, $p['produk_habis']);
-    }
-
-    // ----------------------------------------------------------------- status backup
-
-    public static function kasusBackup(): array
-    {
-        // [jam lalu sukses, jam lalu gagal, status, label]. Batas basi = 26 jam (config backup.stale_after_hours).
-        return [
-            'belum pernah' => [null, null, 'belum', 'Belum ada'],
-            'baru berhasil' => [2, null, 'berhasil', 'Berhasil'],
-            'sudah lama' => [30, null, 'lama', 'Sudah lama'],
-            'gagal setelah sukses' => [5, 1, 'gagal', 'Gagal'],
-            'gagal lama, sukses baru' => [1, 5, 'berhasil', 'Berhasil'],
-            'tepat di batas 26 jam masih berhasil' => [26, null, 'berhasil', 'Berhasil'],
-        ];
-    }
-
-    #[DataProvider('kasusBackup')]
-    public function test_status_backup_diringkas_jadi_satu_kata(?int $jamSukses, ?int $jamGagal, string $status, string $label): void
-    {
-        $iso = fn (int $jam) => Carbon::now('Asia/Jakarta')->subHours($jam)->toIso8601String();
-        $json = array_filter([
-            'last_success_at' => $jamSukses !== null ? $iso($jamSukses) : null,
-            'last_failure_at' => $jamGagal !== null ? $iso($jamGagal) : null,
-        ]);
-        if ($json !== []) {
-            file_put_contents($this->dirBackup.'/status.json', json_encode($json));
-        }
-
-        $res = $this->dash()->assertOk();
-
-        $this->assertSame($status, $res->viewData('perhatian')['backup']['status']);
-        $res->assertSee($label);
-    }
-
-    public function test_waktu_backup_terakhir_tampil_dalam_format_indonesia(): void
-    {
-        file_put_contents($this->dirBackup.'/status.json', json_encode(['last_success_at' => '2026-10-14T10:05:00+07:00']));
-
-        $this->dash()->assertOk()->assertSee('14 Okt 2026, 10:05');
-    }
-
-    public function test_tanpa_backup_tampil_belum_ada(): void
-    {
-        $this->assertStringContainsString('Backup terakhir: belum ada', $this->teksHalaman($this->dash()->assertOk()->getContent()));
     }
 }

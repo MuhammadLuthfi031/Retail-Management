@@ -2,7 +2,7 @@
     <x-slot name="header">
         <div class="flex items-center justify-between">
             <div>
-                <a href="{{ route('gudang.produk.index') }}" class="text-xs text-indigo-600 hover:underline">&larr; Kembali ke daftar produk</a>
+                <a href="{{ route('gudang.produk.index') }}" class="text-xs text-primary-600 hover:underline">&larr; Kembali ke daftar produk</a>
                 <h2 class="font-semibold text-xl text-gray-800 leading-tight mt-1">{{ $product->name }}</h2>
             </div>
             <span @class([
@@ -94,7 +94,7 @@
                         Hapus
                     </button>
                     <a href="{{ route('gudang.stok.show', $product) }}"
-                       class="px-3 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wide bg-white text-indigo-600 border border-indigo-200 hover:bg-indigo-50">
+                       class="px-3 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wide bg-white text-primary-600 border border-primary-200 hover:bg-primary-50">
                         Riwayat Stok
                     </a>
                 </div>
@@ -139,7 +139,7 @@
                                 <td class="px-4 py-3 text-gray-500">{{ $unit->barcode ?: '—' }}</td>
                                 <td class="px-4 py-3 text-center space-x-1">
                                     @if ($unit->is_base_unit)
-                                        <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700">Dasar</span>
+                                        <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-primary-50 text-primary-700">Dasar</span>
                                     @endif
                                     @if ($unit->is_purchase_unit)
                                         <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700">Beli</span>

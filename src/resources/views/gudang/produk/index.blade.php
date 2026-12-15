@@ -5,7 +5,7 @@
                 {{ __('Produk') }}
             </h2>
             <button type="button" data-modal-open="create-product"
-                    class="inline-flex items-center px-4 py-2 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 transition">
+                    class="inline-flex items-center px-4 py-2 bg-primary-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-primary-700 transition">
                 + Tambah Produk
             </button>
         </div>
@@ -21,12 +21,12 @@
                     <label class="block text-xs font-medium text-gray-500 mb-1">Cari</label>
                     <input type="text" name="search" value="{{ request('search') }}"
                            placeholder="Nama, SKU, atau barcode satuan..."
-                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                 </div>
 
                 <div class="min-w-[160px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Kategori</label>
-                    <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         <option value="">Semua Kategori</option>
                         @foreach ($categories as $cat)
                             <option value="{{ $cat->id }}" @selected(request('category_id') == $cat->id)>{{ $cat->name }}</option>
@@ -36,7 +36,7 @@
 
                 <div class="min-w-[140px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Status</label>
-                    <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         <option value="">Semua</option>
                         <option value="active" @selected(request('status') === 'active')>Aktif</option>
                         <option value="inactive" @selected(request('status') === 'inactive')>Nonaktif</option>
@@ -45,7 +45,7 @@
 
                 <label class="flex items-center gap-2 text-sm text-gray-600 pb-2">
                     <input type="checkbox" name="low_stock" value="1" @checked(request('low_stock'))
-                           class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                           class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                     Stok menipis
                 </label>
 
@@ -73,11 +73,11 @@
                         <label class="block text-xs font-medium text-gray-500 mb-1">Cari</label>
                         <input type="text" name="search" value="{{ request('search') }}"
                                placeholder="Nama, SKU, atau barcode satuan..."
-                               class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                               class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-500 mb-1">Kategori</label>
-                        <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                        <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                             <option value="">Semua Kategori</option>
                             @foreach ($categories as $cat)
                                 <option value="{{ $cat->id }}" @selected(request('category_id') == $cat->id)>{{ $cat->name }}</option>
@@ -86,7 +86,7 @@
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-500 mb-1">Status</label>
-                        <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                        <select name="status" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                             <option value="">Semua</option>
                             <option value="active" @selected(request('status') === 'active')>Aktif</option>
                             <option value="inactive" @selected(request('status') === 'inactive')>Nonaktif</option>
@@ -94,11 +94,11 @@
                     </div>
                     <label class="flex items-center gap-2 text-sm text-gray-600">
                         <input type="checkbox" name="low_stock" value="1" @checked(request('low_stock'))
-                               class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                               class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                         Stok menipis
                     </label>
                     <div class="flex gap-2 pt-1">
-                        <button type="submit" class="flex-1 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-semibold">
+                        <button type="submit" class="flex-1 px-4 py-2.5 bg-primary-600 hover:bg-primary-700 text-white rounded-md text-sm font-semibold">
                             Terapkan Filter
                         </button>
                         @if (request()->anyFilled(['search', 'category_id', 'status', 'low_stock']))
@@ -143,7 +143,7 @@
                                             <div class="text-xs text-gray-400">
                                                 {{ $product->sku }} ·
                                                 <span @class([
-                                                    'text-indigo-500' => $product->tracking_mode === 'unit',
+                                                    'text-primary-500' => $product->tracking_mode === 'unit',
                                                     'text-amber-500' => $product->tracking_mode === 'weight',
                                                 ])>{{ $product->trackingModeLabel() }}</span>
                                             </div>
@@ -155,7 +155,7 @@
                                     @forelse ($product->units as $unit)
                                         <span @class([
                                             'inline-block px-1.5 py-0.5 rounded text-xs mr-1 mb-1',
-                                            'bg-indigo-50 text-indigo-700 font-medium' => $unit->is_base_unit,
+                                            'bg-primary-50 text-primary-700 font-medium' => $unit->is_base_unit,
                                             'bg-gray-50 text-gray-600' => ! $unit->is_base_unit,
                                         ])>{{ $unit->unit_name }}</span>
                                     @empty
@@ -241,7 +241,7 @@
                                     @forelse ($product->units as $unit)
                                         <span @class([
                                             'inline-block px-1.5 py-0.5 rounded text-[10.5px]',
-                                            'bg-indigo-50 text-indigo-700 font-medium' => $unit->is_base_unit,
+                                            'bg-primary-50 text-primary-700 font-medium' => $unit->is_base_unit,
                                             'bg-gray-50 text-gray-600' => ! $unit->is_base_unit,
                                         ])>{{ $unit->unit_name }}</span>
                                     @empty

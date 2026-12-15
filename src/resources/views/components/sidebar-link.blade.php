@@ -17,7 +17,7 @@
 <a href="{{ route($item['route']) }}"
    @class([
        'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition',
-       'bg-indigo-50 text-indigo-700' => $item['active'],
+       'bg-primary-50 text-primary-700' => $item['active'],
        'text-gray-600 hover:bg-gray-50 hover:text-gray-900' => ! $item['active'],
    ])>
     <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">

@@ -14,8 +14,8 @@ export default {
     theme: {
         extend: {
             colors: {
-                // Warna utama aplikasi (biru). Dipakai halaman yang sudah dimigrasi dari indigo,
-                // dimulai dari menu Laporan. Ganti tema = ubah satu baris ini.
+                // Warna utama aplikasi (biru) untuk brand, tombol, tautan, dan state aktif.
+                // Warna status (merah/kuning/hijau) tetap semantik. Ganti tema = ubah satu baris ini.
                 primary: colors.blue,
             },
             fontFamily: {

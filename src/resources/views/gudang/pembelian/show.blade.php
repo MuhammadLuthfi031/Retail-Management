@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div>
-            <a href="{{ route('gudang.pembelian.index') }}" class="text-xs text-indigo-600 hover:underline">&larr; Kembali ke daftar penerimaan</a>
+            <a href="{{ route('gudang.pembelian.index') }}" class="text-xs text-primary-600 hover:underline">&larr; Kembali ke daftar penerimaan</a>
             <h2 class="font-semibold text-xl text-gray-800 leading-tight mt-1">Terima Barang — {{ $po->po_number }}</h2>
         </div>
     </x-slot>
@@ -67,7 +67,7 @@
                                             @if ($remaining > 0)
                                                 <input type="number" step="0.001" min="0" max="{{ $remaining }}"
                                                        name="received[{{ $item->id }}]" value="{{ old('received.' . $item->id, '') }}"
-                                                       placeholder="0" class="w-28 rounded-md border-gray-300 shadow-sm text-sm text-right focus:border-indigo-500 focus:ring-indigo-500">
+                                                       placeholder="0" class="w-28 rounded-md border-gray-300 shadow-sm text-sm text-right focus:border-primary-500 focus:ring-primary-500">
                                             @else
                                                 <span class="text-xs text-emerald-600 font-medium">Lengkap</span>
                                             @endif
@@ -116,7 +116,7 @@
                                         <label class="block text-xs font-medium text-gray-500 mb-1">Terima Sekarang</label>
                                         <input type="number" step="0.001" min="0" max="{{ $remaining }}"
                                                name="received[{{ $item->id }}]" value="{{ old('received.' . $item->id, '') }}"
-                                               placeholder="0" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                               placeholder="0" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                                     @else
                                         <span class="text-xs text-emerald-600 font-medium">✓ Lengkap</span>
                                     @endif
@@ -131,7 +131,7 @@
                         <label class="block text-sm font-medium text-gray-700 mb-1">Bukti Penerimaan Barang</label>
                         <p class="text-xs text-gray-400 mb-2">Foto fisik barang datang / nota pengiriman dari supplier. Wajib diisi sebelum konfirmasi.</p>
                         <input type="file" name="proof" required accept="image/jpeg,image/png,image/webp"
-                               class="w-full text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                               class="w-full text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
                         <p class="text-xs text-gray-400 mt-1">Format JPG/PNG/WEBP, maksimal 2MB.</p>
                         @error('proof')
                             <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
@@ -153,7 +153,7 @@
                                 <div class="text-xs text-gray-400">
                                     {{ $receipt->receivedBy->name ?? '—' }} &middot; {{ $receipt->created_at->format('d M Y H:i') }}
                                 </div>
-                                <a href="{{ Storage::url($receipt->proof_path) }}" target="_blank" rel="noopener" class="text-indigo-600 hover:underline text-xs font-medium shrink-0">
+                                <a href="{{ Storage::url($receipt->proof_path) }}" target="_blank" rel="noopener" class="text-primary-600 hover:underline text-xs font-medium shrink-0">
                                     Lihat Bukti
                                 </a>
                             </li>

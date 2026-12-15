@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\TransactionDetail;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -58,6 +59,17 @@ class Transaction extends Model
         }
 
         return ! $returnedAny ? 'none' : ($allFull ? 'full' : 'partial');
+    }
+
+    /**
+     * Retur penjualan hanya boleh pada HARI KALENDER yang sama dengan tanggal
+     * transaksi (WIB). Dipakai controller, SalesReturnService, dan tampilan
+     * supaya tombol yang disembunyikan dan penolakan server selalu sepakat.
+     * Idempotent replay retur yang sudah jadi tidak lewat pemeriksaan ini.
+     */
+    public function isReturnableOn(CarbonInterface $day): bool
+    {
+        return $this->created_at->toDateString() === $day->toDateString();
     }
 
     /**

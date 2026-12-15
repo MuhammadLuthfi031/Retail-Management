@@ -1,6 +1,4 @@
-# Dasar bersama untuk container Laravel (web `app` dan penjadwal `scheduler`):
-# image, volume, dan environment HARUS sama persis supaya penjadwal melihat database
-# dan folder backup yang sama dengan aplikasi.
+# Dasar container Laravel (`app`).
 x-laravel: &laravel
   build:
     context: .
@@ -13,10 +11,6 @@ x-laravel: &laravel
   working_dir: /var/www
   volumes:
     - ./src:/var/www
-    # Folder backup DI LUAR volume database (toko-db-data): `docker compose down -v`
-    # tidak ikut menghapus backup. Arahkan BACKUP_HOST_PATH ke disk eksternal / folder
-    # jaringan untuk salinan di luar komputer toko (lihat .env.docker.example).
-    - ${BACKUP_HOST_PATH:-./backups}:/backups
   environment:
     DB_CONNECTION: mysql
     DB_HOST: db
@@ -25,7 +19,6 @@ x-laravel: &laravel
     DB_USERNAME: ${DB_USERNAME:-toko_user}
     # TANPA nilai bawaan (QA-010): password wajib diisi sendiri di file .env.
     DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD belum diisi di file .env - lihat .env.docker.example}
-    BACKUP_PATH: /backups
   depends_on:
     db:
       condition: service_healthy
@@ -37,14 +30,6 @@ services:
   app:
     <<: *laravel
     container_name: toko_app
-
-  # === Penjadwal (backup otomatis harian + tombol "Backup Sekarang") ===
-  # Tanpa container ini TIDAK ADA backup otomatis. Admin diperingatkan di dashboard
-  # bila penjadwal berhenti.
-  scheduler:
-    <<: *laravel
-    container_name: toko_scheduler
-    command: php artisan schedule:work
 
   # === Web server ===
   webserver:

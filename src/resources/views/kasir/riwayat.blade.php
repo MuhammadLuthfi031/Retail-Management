@@ -28,8 +28,8 @@
         'full' => ['Diretur penuh', 'bg-gray-200 text-gray-600'],
     ];
 
-    $chipOn = 'bg-indigo-600 border-indigo-600 text-white';
-    $chipOff = 'bg-white border-gray-300 text-gray-600 hover:border-indigo-400';
+    $chipOn = 'bg-primary-600 border-primary-600 text-white';
+    $chipOff = 'bg-white border-gray-300 text-gray-600 hover:border-primary-400';
 @endphp
 
 <x-app-layout>
@@ -46,12 +46,12 @@
                 <div class="min-w-[160px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Dari Tanggal</label>
                     <input type="date" name="dari" value="{{ $filters['dari'] ?? '' }}"
-                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                 </div>
                 <div class="min-w-[160px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Sampai Tanggal</label>
                     <input type="date" name="sampai" value="{{ $filters['sampai'] ?? '' }}"
-                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                 </div>
                 <button type="submit" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-md text-sm font-medium text-gray-700">Filter</button>
                 @if (request()->anyFilled(['dari', 'sampai']))
@@ -93,15 +93,15 @@
                         <div>
                             <label class="block text-xs font-medium text-gray-500 mb-1">Dari Tanggal</label>
                             <input type="date" name="dari" value="{{ $filters['dari'] ?? '' }}"
-                                   class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                   class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         </div>
                         <div>
                             <label class="block text-xs font-medium text-gray-500 mb-1">Sampai Tanggal</label>
                             <input type="date" name="sampai" value="{{ $filters['sampai'] ?? '' }}"
-                                   class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                   class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         </div>
                     </div>
-                    <button type="submit" class="w-full min-h-[44px] px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-semibold">
+                    <button type="submit" class="w-full min-h-[44px] px-4 bg-primary-600 hover:bg-primary-700 text-white rounded-md text-sm font-semibold">
                         Terapkan
                     </button>
                 </form>
@@ -122,7 +122,10 @@
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @forelse ($transactions as $trx)
-                            @php $returState = $trx->returnState(); @endphp
+                            @php
+                                $returState = $trx->returnState();
+                                $bisaRetur = $trx->isReturnableOn(now());
+                            @endphp
                             <tr>
                                 <td class="px-4 py-3 font-medium text-gray-900">
                                     {{ $trx->invoice_number }}
@@ -140,12 +143,16 @@
                                 <td class="px-4 py-3 text-right text-gray-900 font-medium">Rp {{ number_format($trx->grand_total, 0, ',', '.') }}</td>
                                 <td class="px-4 py-3 text-right whitespace-nowrap">
                                     <a href="{{ route('kasir.riwayat.struk', $trx) }}" target="_blank"
-                                       class="text-indigo-600 hover:text-indigo-900 font-medium">Cetak Ulang</a>
+                                       class="text-primary-600 hover:text-primary-900 font-medium">Cetak Ulang</a>
                                     @if ($returState !== 'full')
-                                        <button type="button"
-                                                data-retur-open="{{ route('kasir.riwayat.retur.form', $trx) }}"
-                                                data-retur-invoice="{{ $trx->invoice_number }}"
-                                                class="ml-4 text-red-600 hover:text-red-800 font-medium">Retur</button>
+                                        @if ($bisaRetur)
+                                            <button type="button"
+                                                    data-retur-open="{{ route('kasir.riwayat.retur.form', $trx) }}"
+                                                    data-retur-invoice="{{ $trx->invoice_number }}"
+                                                    class="ml-4 text-red-600 hover:text-red-800 font-medium">Retur</button>
+                                        @else
+                                            <span class="ml-4 text-xs text-gray-400">Retur hanya di hari yang sama</span>
+                                        @endif
                                     @endif
                                 </td>
                             </tr>
@@ -163,7 +170,10 @@
             <!-- ====== Mobile: kartu (<768px) ====== -->
             <div class="md:hidden space-y-2.5">
                 @forelse ($transactions as $trx)
-                    @php $returState = $trx->returnState(); @endphp
+                    @php
+                        $returState = $trx->returnState();
+                        $bisaRetur = $trx->isReturnableOn(now());
+                    @endphp
                     <div class="bg-white border border-gray-200 rounded-xl p-3.5">
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
@@ -188,15 +198,19 @@
                             </div>
                             <div class="flex items-center gap-2">
                                 @if ($returState !== 'full')
-                                    <button type="button"
-                                            data-retur-open="{{ route('kasir.riwayat.retur.form', $trx) }}"
-                                            data-retur-invoice="{{ $trx->invoice_number }}"
-                                            class="inline-flex items-center justify-center min-h-[44px] px-4 rounded-md text-sm font-semibold text-red-700 bg-red-50 hover:bg-red-100">
-                                        Retur
-                                    </button>
+                                    @if ($bisaRetur)
+                                        <button type="button"
+                                                data-retur-open="{{ route('kasir.riwayat.retur.form', $trx) }}"
+                                                data-retur-invoice="{{ $trx->invoice_number }}"
+                                                class="inline-flex items-center justify-center min-h-[44px] px-4 rounded-md text-sm font-semibold text-red-700 bg-red-50 hover:bg-red-100">
+                                            Retur
+                                        </button>
+                                    @else
+                                        <span class="text-xs text-gray-400">Retur hanya di hari yang sama</span>
+                                    @endif
                                 @endif
                                 <a href="{{ route('kasir.riwayat.struk', $trx) }}" target="_blank"
-                                   class="inline-flex items-center justify-center min-h-[44px] px-4 rounded-md text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100">
+                                   class="inline-flex items-center justify-center min-h-[44px] px-4 rounded-md text-sm font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100">
                                     Cetak Ulang
                                 </a>
                             </div>

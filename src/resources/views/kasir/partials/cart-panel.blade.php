@@ -9,7 +9,7 @@
 --}}
 <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100 shrink-0">
     <h3 class="font-semibold text-gray-900 flex items-center gap-2">
-        <x-icon name="cart" class="w-5 h-5 text-indigo-600" />
+        <x-icon name="cart" class="w-5 h-5 text-primary-600" />
         Keranjang
     </h3>
     <button type="button" data-pos-cart-close class="lg:hidden text-gray-400 hover:text-gray-600 p-1">

@@ -74,12 +74,12 @@
                                 <label class="block text-xs font-medium text-gray-500 mb-1">Qty retur</label>
                                 <input type="number" inputmode="decimal" min="0" step="any"
                                        name="items[{{ $id }}][qty]" data-retur-qty placeholder="0"
-                                       class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                       class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                             </div>
                             <div>
                                 <label class="block text-xs font-medium text-gray-500 mb-1">Satuan retur</label>
                                 <select name="items[{{ $id }}][unit_id]" data-retur-unit
-                                        class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                        class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                                     @foreach ($product->units as $u)
                                         <option value="{{ $u->id }}"
                                                 data-conv="{{ (int) round($u->conversion_to_base * 1000) }}"
@@ -100,7 +100,7 @@
         <div>
             <label class="block text-xs font-medium text-gray-500 mb-1">Alasan retur</label>
             <input type="text" name="reason" maxlength="255" required placeholder="mis. kemasan rusak, kadaluarsa, salah kirim"
-                   class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                   class="w-full min-h-[44px] rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
         </div>
 
         <div class="sticky bottom-0 -mx-5 -mb-5 px-5 py-3 bg-white border-t border-gray-100 flex items-center justify-between gap-3">

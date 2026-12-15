@@ -25,6 +25,8 @@ use Illuminate\Validation\ValidationException;
  *    (type 'return_in'); 'damaged' tidak menyentuh stok. average_cost tidak berubah.
  *  - Idempotent per idempotency_key: kirim ulang (dobel-klik/retry) mengembalikan
  *    retur yang sama, TIDAK membuat retur kedua.
+ *  - Retur hanya bisa dibuat pada HARI KALENDER yang sama dengan tanggal
+ *    transaksi (WIB); replay idempotent yang sudah sukses tetap dikembalikan.
  *  - transactions.status TIDAK diubah (lihat catatan di SalesReturn).
  *
  * Semua perbandingan kuantitas memakai integer per-seribu (decimal(12,3) -> int)
@@ -34,6 +36,12 @@ class SalesReturnService
 {
     public const REFUND_METHODS = ['cash', 'debit', 'qris', 'transfer'];
     public const CONDITIONS = ['resellable', 'damaged'];
+
+    /** Pesan penolakan retur lintas hari (dipakai controller & service). */
+    public static function sameDayMessage(Transaction $transaction): string
+    {
+        return "Retur hanya bisa dilakukan pada hari yang sama dengan tanggal transaksi ({$transaction->created_at->format('d M Y')}).";
+    }
 
     /**
      * @param  array<int|string, array{qty?: mixed, condition?: mixed}>  $lines  dikunci oleh transaction_detail_id
@@ -72,6 +80,15 @@ class SalesReturnService
                 if ($locked->status !== 'completed') {
                     throw ValidationException::withMessages([
                         'items' => 'Transaksi ini tidak berstatus selesai, tidak bisa diretur.',
+                    ]);
+                }
+
+                // Retur pelanggan hanya pada hari yang sama dengan tanggal jual.
+                // Replay idempotent sudah ditangani di atas, jadi retry request
+                // yang sudah sukses tetap aman walau lewat tengah malam.
+                if (! $locked->isReturnableOn(now())) {
+                    throw ValidationException::withMessages([
+                        'items' => self::sameDayMessage($locked),
                     ]);
                 }
 

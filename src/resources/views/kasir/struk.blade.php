@@ -24,7 +24,7 @@
 
     <div class="no-print mb-4 flex gap-2">
         <button type="button" onclick="window.print()"
-                class="px-4 py-2 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700">
+                class="px-4 py-2 bg-primary-600 text-white rounded-md text-sm font-medium hover:bg-primary-700">
             Cetak Struk
         </button>
         <button type="button" onclick="window.close()"

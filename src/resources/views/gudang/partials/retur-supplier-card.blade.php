@@ -42,7 +42,7 @@
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
                                 @if ($showValues)
-                                    <a href="{{ route('admin.retur-pembelian.show', $ret) }}" class="font-semibold text-indigo-600 hover:underline">{{ $ret->return_number }}</a>
+                                    <a href="{{ route('admin.retur-pembelian.show', $ret) }}" class="font-semibold text-primary-600 hover:underline">{{ $ret->return_number }}</a>
                                 @else
                                     <span class="font-semibold text-gray-900">{{ $ret->return_number }}</span>
                                 @endif

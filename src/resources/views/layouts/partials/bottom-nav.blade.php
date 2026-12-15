@@ -1,5 +1,5 @@
 @php
-    $isActive = fn ($pattern) => request()->routeIs($pattern) ? 'text-indigo-600' : 'text-gray-500';
+    $isActive = fn ($pattern) => request()->routeIs($pattern) ? 'text-primary-600' : 'text-gray-500';
 
     // Jumlah kolom dihitung dari item yang BENERAN dirender di bawah (bukan
     // ditebak dari role), supaya tidak pernah ada slot kosong ganjil. Kasir:
@@ -70,6 +70,12 @@
                 <x-icon name="archive" />
                 Riwayat Transaksi
             </a>
+            @if (auth()->user()->isKasir())
+                <a href="{{ route('kasir.retur-penjualan.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    <x-icon name="archive" />
+                    Retur Penjualan
+                </a>
+            @endif
             <a href="{{ route('kasir.produk') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
                 <x-icon name="cube" />
                 Produk & Stok
@@ -101,6 +107,10 @@
                 <x-icon name="archive" />
                 Retur Penjualan
             </a>
+            <a href="{{ route('admin.retur-pembelian.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
+                <x-icon name="truck" />
+                Retur Pembelian
+            </a>
             <a href="{{ route('admin.supplier.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
                 <x-icon name="truck" />
                 Supplier
@@ -113,20 +123,9 @@
                 <x-icon name="chart" />
                 Laporan
             </a>
-            <a href="{{ route('admin.backup.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
-                <x-icon name="archive" />
-                Backup
-            </a>
         @endif
 
         <p class="px-3 pt-3 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wider">Akun</p>
-
-        <button type="button" data-fullscreen-toggle
-                class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
-            <span data-fullscreen-icon-expand><x-icon name="expand" /></span>
-            <span data-fullscreen-icon-compress class="hidden"><x-icon name="compress" /></span>
-            <span data-fullscreen-label>Fullscreen</span>
-        </button>
 
         <a href="{{ route('profile.edit') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
             <x-icon name="user-circle" />

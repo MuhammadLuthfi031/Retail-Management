@@ -22,7 +22,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div>
-            <a href="{{ route('gudang.stok.index') }}" class="text-xs text-indigo-600 hover:underline">&larr; Kembali ke daftar stok</a>
+            <a href="{{ route('gudang.stok.index') }}" class="text-xs text-primary-600 hover:underline">&larr; Kembali ke daftar stok</a>
             <h2 class="font-semibold text-xl text-gray-800 leading-tight mt-1">Riwayat Stok — {{ $product->name }}</h2>
         </div>
     </x-slot>
@@ -45,7 +45,7 @@
 
                 <form method="GET" class="ml-auto flex items-center gap-2">
                     <label class="text-xs text-gray-500">Filter Tipe:</label>
-                    <select name="type" onchange="this.form.submit()" class="rounded-md border-gray-300 text-xs focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="type" onchange="this.form.submit()" class="rounded-md border-gray-300 text-xs focus:border-primary-500 focus:ring-primary-500">
                         <option value="">Semua</option>
                         @foreach ($typeLabel as $key => $label)
                             <option value="{{ $key }}" @selected(request('type') === $key)>{{ $label }}</option>

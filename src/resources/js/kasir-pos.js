@@ -83,7 +83,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const options = [total, ...suggestedCashAmounts(total)];
         return options.map((v, i) => `
             <button type="button" data-cash-quick="${v}"
-                    class="px-3 h-9 rounded-full text-xs font-semibold border border-gray-300 text-gray-600 hover:border-indigo-400 hover:text-indigo-600 hover:bg-indigo-50">
+                    class="px-3 h-9 rounded-full text-xs font-semibold border border-gray-300 text-gray-600 hover:border-primary-400 hover:text-primary-600 hover:bg-primary-50">
                 ${i === 0 ? 'Uang Pas' : formatCashShortLabel(v)}
             </button>`).join('');
     }
@@ -223,7 +223,7 @@ document.addEventListener('DOMContentLoaded', function () {
             ? `<button type="button" data-cart-discount="${line.lineId}" class="text-xs text-amber-600 font-medium hover:underline">
                    ${line.discountType === 'percent' ? '-' + formatQty(line.discountValue) + '%' : '-' + formatRupiah(discountAmount)}
                </button>`
-            : `<button type="button" data-cart-discount="${line.lineId}" class="text-xs text-indigo-500 hover:underline">+ Diskon</button>`;
+            : `<button type="button" data-cart-discount="${line.lineId}" class="text-xs text-primary-500 hover:underline">+ Diskon</button>`;
 
         const warningHtml = exceeds
             ? `<p class="mt-1 text-xs text-red-600 font-medium">⚠ Stok tidak cukup — butuh ${formatQty(stockInfo.totalBase)}, tersedia ${formatQty(stockInfo.stock)} ${escapeHtml(stockInfo.baseUnitName)}</p>`
@@ -325,9 +325,9 @@ document.addEventListener('DOMContentLoaded', function () {
             btn.classList.toggle('bg-gray-200', disable);
             btn.classList.toggle('text-gray-400', disable);
             btn.classList.toggle('cursor-not-allowed', disable);
-            btn.classList.toggle('bg-indigo-600', !disable);
+            btn.classList.toggle('bg-primary-600', !disable);
             btn.classList.toggle('text-white', !disable);
-            btn.classList.toggle('hover:bg-indigo-700', !disable);
+            btn.classList.toggle('hover:bg-primary-700', !disable);
         });
 
         const mobileBtn = document.getElementById('pos-mobile-cart-btn');
@@ -423,7 +423,7 @@ document.addEventListener('DOMContentLoaded', function () {
             <div class="grid grid-cols-4 gap-1.5 mb-4">
                 ${methods.map((m) => `
                     <button type="button" data-payment-method="${m.key}"
-                            class="py-2 rounded-md border text-xs font-medium ${m.key === selectedMethod ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-300'}">
+                            class="py-2 rounded-md border text-xs font-medium ${m.key === selectedMethod ? 'bg-primary-600 text-white border-primary-600' : 'bg-white text-gray-600 border-gray-300'}">
                         ${m.label}
                     </button>`).join('')}
             </div>
@@ -514,9 +514,9 @@ document.addEventListener('DOMContentLoaded', function () {
         submitBtn.classList.toggle('bg-gray-200', insufficient);
         submitBtn.classList.toggle('text-gray-400', insufficient);
         submitBtn.classList.toggle('cursor-not-allowed', insufficient);
-        submitBtn.classList.toggle('bg-indigo-600', !insufficient);
+        submitBtn.classList.toggle('bg-primary-600', !insufficient);
         submitBtn.classList.toggle('text-white', !insufficient);
-        submitBtn.classList.toggle('hover:bg-indigo-700', !insufficient);
+        submitBtn.classList.toggle('hover:bg-primary-700', !insufficient);
     }
 
     async function submitCheckout(paymentMethod, paidAmount, totals) {
@@ -666,7 +666,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 <a href="${strukUrlBase}/${data.id}/struk" target="_blank" rel="noopener"
                    class="block text-center w-full py-2 rounded-md bg-gray-100 text-gray-700 text-sm mb-2 hover:bg-gray-200">Cetak Struk</a>
                 <button type="button" id="pos-transaction-new-btn"
-                        class="w-full py-2.5 rounded-md bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">Transaksi Baru</button>
+                        class="w-full py-2.5 rounded-md bg-primary-600 text-white text-sm font-medium hover:bg-primary-700">Transaksi Baru</button>
             </div>`;
 
         document.getElementById('pos-transaction-new-btn').addEventListener('click', function () {
@@ -718,7 +718,7 @@ document.addEventListener('DOMContentLoaded', function () {
             <div class="space-y-2">
                 ${product.units.map((u) => `
                     <button type="button" data-pick-unit="${u.id}"
-                            class="w-full flex items-center justify-between px-3 py-2.5 rounded-md border border-gray-200 hover:border-indigo-400 hover:bg-indigo-50 text-left">
+                            class="w-full flex items-center justify-between px-3 py-2.5 rounded-md border border-gray-200 hover:border-primary-400 hover:bg-primary-50 text-left">
                         <span class="text-sm font-medium text-gray-800">${escapeHtml(u.unit_name)}</span>
                         <span class="text-sm text-gray-500">${formatRupiah(u.selling_price)}</span>
                     </button>`).join('')}
@@ -749,9 +749,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
             <div class="flex rounded-md border border-gray-300 overflow-hidden mb-3 text-sm">
                 <button type="button" data-discount-type="nominal"
-                        class="flex-1 py-2 ${currentType === 'nominal' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600'}">Rupiah</button>
+                        class="flex-1 py-2 ${currentType === 'nominal' ? 'bg-primary-600 text-white' : 'bg-white text-gray-600'}">Rupiah</button>
                 <button type="button" data-discount-type="percent"
-                        class="flex-1 py-2 ${currentType === 'percent' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600'}">Persen (%)</button>
+                        class="flex-1 py-2 ${currentType === 'percent' ? 'bg-primary-600 text-white' : 'bg-white text-gray-600'}">Persen (%)</button>
             </div>
 
             <input type="number" min="0" id="pos-discount-value-input" value="${currentValue || ''}"
@@ -761,7 +761,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 <button type="button" id="pos-discount-remove-btn"
                         class="flex-1 py-2 rounded-md border border-gray-300 text-gray-500 text-sm hover:bg-gray-50">Hapus Diskon</button>
                 <button type="button" id="pos-discount-apply-btn"
-                        class="flex-1 py-2 rounded-md bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">Terapkan</button>
+                        class="flex-1 py-2 rounded-md bg-primary-600 text-white text-sm font-medium hover:bg-primary-700">Terapkan</button>
             </div>`;
 
         let selectedType = currentType;
@@ -770,7 +770,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 selectedType = btn.getAttribute('data-discount-type');
                 content.querySelectorAll('[data-discount-type]').forEach((b) => {
                     const active = b === btn;
-                    b.classList.toggle('bg-indigo-600', active);
+                    b.classList.toggle('bg-primary-600', active);
                     b.classList.toggle('text-white', active);
                     b.classList.toggle('bg-white', !active);
                     b.classList.toggle('text-gray-600', !active);
@@ -838,13 +838,13 @@ document.addEventListener('DOMContentLoaded', function () {
 
         return `
             <button type="button" data-product-card="${product.id}"
-                    class="w-full flex items-center gap-3 bg-white rounded-lg shadow-sm p-3 text-left hover:ring-2 hover:ring-indigo-200 ${soldOut ? 'opacity-60' : ''}">
+                    class="w-full flex items-center gap-3 bg-white rounded-lg shadow-sm p-3 text-left hover:ring-2 hover:ring-primary-200 ${soldOut ? 'opacity-60' : ''}">
                 ${thumb}
                 <div class="flex-1 min-w-0">
                     <p class="text-sm font-medium text-gray-900 truncate">${escapeHtml(product.name)}</p>
                     <p class="text-xs text-gray-400">${escapeHtml(product.sku)} &middot; ${soldOut ? '<span class="text-red-500 font-medium">Stok habis</span>' : `Stok: ${formatQty(product.stock)} ${escapeHtml(baseUnitLabel(product))}`}</p>
                 </div>
-                <div class="text-sm font-semibold text-indigo-600 shrink-0">${priceLabel}</div>
+                <div class="text-sm font-semibold text-primary-600 shrink-0">${priceLabel}</div>
             </button>`;
     }
 
@@ -1006,8 +1006,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const chip = (id, label, count) => {
             const active = activeCategoryId === id;
             return `<button type="button" data-category-chip="${id === null ? '' : id}"
-                        class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-sm border ${active ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-gray-300 text-gray-600 hover:border-indigo-400'}">
-                        ${escapeHtml(label)} <span class="text-xs ${active ? 'text-indigo-100' : 'text-gray-400'}">${count}</span>
+                        class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-sm border ${active ? 'bg-primary-600 border-primary-600 text-white' : 'bg-white border-gray-300 text-gray-600 hover:border-primary-400'}">
+                        ${escapeHtml(label)} <span class="text-xs ${active ? 'text-primary-100' : 'text-gray-400'}">${count}</span>
                     </button>`;
         };
 

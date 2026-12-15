@@ -5,7 +5,7 @@
     <div class="mt-1 flex gap-2">
         <input type="text" id="{{ $id }}-input" name="{{ $name }}" value="{{ $value }}"
                placeholder="Ketik, scan kamera, atau upload foto"
-               class="flex-1 rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm">
+               class="flex-1 rounded-md border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm">
 
         <button type="button" data-barcode-scan="{{ $id }}"
                 class="shrink-0 px-3 py-2 rounded-md border border-gray-300 text-gray-500 hover:bg-gray-50 hover:text-gray-700"

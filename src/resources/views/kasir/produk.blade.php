@@ -20,12 +20,12 @@
                     <label class="block text-xs font-medium text-gray-500 mb-1">Cari</label>
                     <input type="text" name="search" value="{{ request('search') }}"
                            placeholder="Nama, SKU, atau barcode satuan..."
-                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                           class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                 </div>
 
                 <div class="min-w-[160px]">
                     <label class="block text-xs font-medium text-gray-500 mb-1">Kategori</label>
-                    <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                         <option value="">Semua Kategori</option>
                         @foreach ($categories as $cat)
                             <option value="{{ $cat->id }}" @selected(request('category_id') == $cat->id)>{{ $cat->name }}</option>
@@ -35,13 +35,13 @@
 
                 <label class="flex items-center gap-2 text-sm text-gray-600 pb-2">
                     <input type="checkbox" name="low_stock" value="1" @checked(request('low_stock'))
-                           class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                           class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                     Stok menipis
                 </label>
 
                 <label class="flex items-center gap-2 text-sm text-gray-600 pb-2">
                     <input type="checkbox" name="show_inactive" value="1" @checked(request('show_inactive'))
-                           class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                           class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                     Tampilkan nonaktif
                 </label>
 
@@ -69,11 +69,11 @@
                         <label class="block text-xs font-medium text-gray-500 mb-1">Cari</label>
                         <input type="text" name="search" value="{{ request('search') }}"
                                placeholder="Nama, SKU, atau barcode satuan..."
-                               class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                               class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-500 mb-1">Kategori</label>
-                        <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                        <select name="category_id" class="w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500">
                             <option value="">Semua Kategori</option>
                             @foreach ($categories as $cat)
                                 <option value="{{ $cat->id }}" @selected(request('category_id') == $cat->id)>{{ $cat->name }}</option>
@@ -82,16 +82,16 @@
                     </div>
                     <label class="flex items-center gap-2 text-sm text-gray-600">
                         <input type="checkbox" name="low_stock" value="1" @checked(request('low_stock'))
-                               class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                               class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                         Stok menipis
                     </label>
                     <label class="flex items-center gap-2 text-sm text-gray-600">
                         <input type="checkbox" name="show_inactive" value="1" @checked(request('show_inactive'))
-                               class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                               class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                         Tampilkan nonaktif
                     </label>
                     <div class="flex gap-2 pt-1">
-                        <button type="submit" class="flex-1 min-h-[44px] px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-semibold">
+                        <button type="submit" class="flex-1 min-h-[44px] px-4 bg-primary-600 hover:bg-primary-700 text-white rounded-md text-sm font-semibold">
                             Terapkan Filter
                         </button>
                         @if (request()->anyFilled(['search', 'category_id', 'low_stock', 'show_inactive']))
@@ -133,7 +133,7 @@
                                             <div class="text-xs text-gray-400">
                                                 {{ $product->sku }} ·
                                                 <span @class([
-                                                    'text-indigo-500' => $product->tracking_mode === 'unit',
+                                                    'text-primary-500' => $product->tracking_mode === 'unit',
                                                     'text-amber-500' => $product->tracking_mode === 'weight',
                                                 ])>{{ $product->trackingModeLabel() }}</span>
                                             </div>
@@ -146,7 +146,7 @@
                                         <div class="flex items-center gap-1.5 mb-0.5 whitespace-nowrap">
                                             <span @class([
                                                 'inline-block px-1.5 py-0.5 rounded text-xs',
-                                                'bg-indigo-50 text-indigo-700 font-medium' => $unit->is_base_unit,
+                                                'bg-primary-50 text-primary-700 font-medium' => $unit->is_base_unit,
                                                 'bg-gray-50 text-gray-600' => ! $unit->is_base_unit,
                                             ])>{{ $unit->unit_name }}</span>
                                             @if ($unit->selling_price !== null)
@@ -209,7 +209,7 @@
                                         <div class="text-xs text-gray-400 truncate">
                                             {{ $product->sku }} ·
                                             <span @class([
-                                                'text-indigo-500' => $product->tracking_mode === 'unit',
+                                                'text-primary-500' => $product->tracking_mode === 'unit',
                                                 'text-amber-500' => $product->tracking_mode === 'weight',
                                             ])>{{ $product->trackingModeLabel() }}</span>
                                             · {{ $product->category->name }}
@@ -232,7 +232,7 @@
                                 <div class="flex items-center justify-between gap-2 text-sm">
                                     <span @class([
                                         'inline-block px-1.5 py-0.5 rounded text-[10.5px]',
-                                        'bg-indigo-50 text-indigo-700 font-medium' => $unit->is_base_unit,
+                                        'bg-primary-50 text-primary-700 font-medium' => $unit->is_base_unit,
                                         'bg-gray-50 text-gray-600' => ! $unit->is_base_unit,
                                     ])>{{ $unit->unit_name }}</span>
                                     @if ($unit->selling_price !== null)

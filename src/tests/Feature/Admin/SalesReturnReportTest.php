@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin;
 
 use App\Models\Product;
 use App\Models\SalesReturn;
+use App\Models\SalesReturnItem;
 use App\Models\Transaction;
 use App\Models\TransactionDetail;
 use App\Models\User;
@@ -19,7 +20,9 @@ use Tests\TestCase;
  * (menurut tanggal jual) dikurangi retur pelanggan (menurut tanggal retur).
  *
  * Retur dibuat lewat SalesReturnService yang ASLI (bukan data buatan), jadi yang diuji adalah
- * alur nyata. Semua angka dihitung tangan; skenario standar:
+ * alur nyata. Khusus skenario lintas hari (data lama sebelum aturan "retur hanya di hari yang
+ * sama"), fixture dibuat langsung agar laporan tetap teruji untuk data historis.
+ * Semua angka dihitung tangan; skenario standar:
  *   produk "Kopi": 10 pcs @ Rp 5.000 = Rp 50.000, biaya (unit_cost) Rp 3.000 -> HPP Rp 30.000.
  * "Sekarang" = 2026-10-14 12:00 (default rentang laporan = 1 Okt s/d 14 Okt).
  */
@@ -92,7 +95,16 @@ class SalesReturnReportTest extends TestCase
         ?string $at = null,
         string $refundMethod = 'cash'
     ): SalesReturn {
-        Carbon::setTestNow(Carbon::parse($at ?? self::NOW));
+        $at = Carbon::parse($at ?? self::NOW);
+
+        // Sejak aturan "retur hanya di hari yang sama", skenario lintas hari di
+        // sini mewakili DATA LAMA (retur yang sudah ada sebelum aturan berlaku).
+        // Fixture dibuat langsung supaya laporan tetap teruji untuk data historis.
+        if (! $trx->isReturnableOn($at)) {
+            return $this->returLangsung($trx, $detail, $qty, $condition, $at, $refundMethod);
+        }
+
+        Carbon::setTestNow($at);
 
         try {
             return app(SalesReturnService::class)->process(
@@ -106,6 +118,57 @@ class SalesReturnReportTest extends TestCase
         } finally {
             Carbon::setTestNow(Carbon::parse(self::NOW));
         }
+    }
+
+    /**
+     * Fixture retur lintas hari (data lama). Rumus refund mengikuti
+     * SalesReturnService: proporsional subtotal baris, retur terakhir mengambil sisa.
+     */
+    private function returLangsung(
+        Transaction $trx,
+        TransactionDetail $detail,
+        int|float $qty,
+        string $condition,
+        Carbon $at,
+        string $refundMethod
+    ): SalesReturn {
+        $state = app(SalesReturnService::class)->lineStates($trx->fresh())->get($detail->id);
+        $qtyMilli = (int) round(((float) $qty) * 1000);
+
+        $refund = $qtyMilli === $state['remaining_milli']
+            ? $state['remaining_refund']
+            : min(
+                (int) round(((int) $state['detail']->subtotal) * $qtyMilli / $state['sold_milli']),
+                $state['remaining_refund']
+            );
+
+        $return = SalesReturn::forceCreate([
+            'return_number' => 'RTN-LEGACY-' . Str::upper(Str::random(8)),
+            'idempotency_key' => (string) Str::uuid(),
+            'transaction_id' => $trx->id,
+            'user_id' => $this->admin->id,
+            'refund_method' => $refundMethod,
+            'total_refund' => $refund,
+            'reason' => 'uji',
+            'created_at' => $at,
+            'updated_at' => $at,
+        ]);
+
+        SalesReturnItem::forceCreate([
+            'sales_return_id' => $return->id,
+            'transaction_detail_id' => $detail->id,
+            'product_id' => $detail->product_id,
+            'product_name' => $detail->product_name,
+            'unit_name' => $detail->unit_name,
+            'unit_conversion' => $detail->unit_conversion,
+            'quantity' => $qty,
+            'condition' => $condition,
+            'refund_amount' => $refund,
+            'created_at' => $at,
+            'updated_at' => $at,
+        ]);
+
+        return $return;
     }
 
     private function penjualan(array $query = [])

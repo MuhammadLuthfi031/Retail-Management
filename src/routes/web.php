@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Admin\BackupController;
 use App\Http\Controllers\Admin\LaporanController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\PurchaseOrderController;
@@ -17,6 +16,7 @@ use App\Http\Controllers\Gudang\StockController;
 use App\Http\Controllers\Kasir\PosController;
 use App\Http\Controllers\Kasir\RiwayatController;
 use App\Http\Controllers\Kasir\ReturController;
+use App\Http\Controllers\Kasir\SalesReturnController as KasirSalesReturnController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -52,6 +52,9 @@ Route::middleware(['auth', 'no-cache'])->group(function () {
         // Retur pelanggan dari modal di Riwayat Transaksi (kasir: milik sendiri, admin: semua).
         Route::get('/riwayat/{transaction}/retur', [ReturController::class, 'form'])->name('riwayat.retur.form');
         Route::post('/riwayat/{transaction}/retur', [ReturController::class, 'store'])->name('riwayat.retur.store');
+        // Daftar retur milik kasir sendiri (menu sidebar Kasir), plus detailnya.
+        Route::get('/retur-penjualan', [KasirSalesReturnController::class, 'index'])->name('retur-penjualan.index');
+        Route::get('/retur-penjualan/{salesReturn}', [KasirSalesReturnController::class, 'show'])->name('retur-penjualan.show');
         Route::get('/produk', [PosController::class, 'produk'])->name('produk');
     });
 
@@ -120,16 +123,6 @@ Route::middleware(['auth', 'no-cache'])->group(function () {
         Route::prefix('retur-penjualan')->name('retur-penjualan.')->group(function () {
             Route::get('/', [SalesReturnController::class, 'index'])->name('index');
             Route::get('/{salesReturn}', [SalesReturnController::class, 'show'])->name('show');
-        });
-
-        // Backup data (QA-012). Tidak ada route restore/hapus — sengaja, lihat BackupController.
-        // Nama file di route dikunci ke pola backup agar tidak bisa dipakai membaca file lain.
-        Route::prefix('backup')->name('backup.')->group(function () {
-            Route::get('/', [BackupController::class, 'index'])->name('index');
-            Route::post('/', [BackupController::class, 'store'])->middleware('throttle:6,1')->name('store');
-            Route::get('/{name}/unduh', [BackupController::class, 'download'])
-                ->where('name', 'backup-\d{8}-\d{6}-(auto|manual|pra-restore)\.zip')
-                ->name('download');
         });
 
         // Manajemen User/Karyawan (§7.2 spesifikasi) — lihat UserController
